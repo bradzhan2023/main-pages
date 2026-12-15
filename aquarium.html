@@ -201,7 +201,7 @@
  <button class="btn btn-icon-mini" id="btn-fullscreen" title="切換全螢幕與隱藏介面">⛶ 全螢幕</button>
  </div>
  </div>
- <div class="hint-pill hud-collapsible" id="hint-text">高透亮雙高光氣泡・水草蝦群・橫行螃蟹與漫步海星・繁茂珊瑚礁生態</div>
+ <div class="hint-pill hud-collapsible" id="hint-text">葉脈紋理長水草（羽狀水蘊草／水榕／巨藻）・魚群結隊游動（Boids）・擬真折射氣泡</div>
  <div class="bottom-controls hud-collapsible">
  <button class="btn active" id="btn-camera">📷 AR 相機</button>
  <button class="btn" id="btn-mode">🌓 自動日夜</button>
@@ -1070,12 +1070,95 @@
  clamMesh.rotation.y = -0.45;
  seabedGroup.add(clamMesh);
 
- // 4. Multi-Species Aquatic Flora (22 Lush Clusters across 5 Distinct Plant Varieties)
+ // 4. Multi-Species Aquatic Flora with Procedural Leaf Veins, Serrations & Tall Canopy (7 種具葉脈紋理與多樣形態的高低水草群落)
  const seaweeds = [];
 
+ function createLeafTextureSet(mode = 'parallel') {
+ const c = document.createElement('canvas');
+ c.width = 128;
+ c.height = 256;
+ const ctx = c.getContext('2d');
+
+ const b = document.createElement('canvas');
+ b.width = 128;
+ b.height = 256;
+ const bctx = b.getContext('2d');
+
+ ctx.fillStyle = '#ffffff';
+ ctx.fillRect(0, 0, 128, 256);
+
+ bctx.fillStyle = '#808080';
+ bctx.fillRect(0, 0, 128, 256);
+
+ if (mode === 'parallel') {
+ for (let x = 8; x < 128; x += 12) {
+ const isMidrib = Math.abs(x - 64) < 8;
+ ctx.strokeStyle = isMidrib ? 'rgba(210, 255, 220, 0.95)' : 'rgba(180, 240, 200, 0.55)';
+ ctx.lineWidth = isMidrib ? 3.5 : 1.5;
+ ctx.beginPath();
+ ctx.moveTo(x, 0);
+ ctx.lineTo(x, 256);
+ ctx.stroke();
+
+ bctx.strokeStyle = isMidrib ? '#ffffff' : '#b8b8b8';
+ bctx.lineWidth = isMidrib ? 3.5 : 1.5;
+ bctx.beginPath();
+ bctx.moveTo(x, 0);
+ bctx.lineTo(x, 256);
+ bctx.stroke();
+ }
+ for (let y = 12; y < 256; y += 26) {
+ ctx.fillStyle = 'rgba(20, 70, 50, 0.22)';
+ ctx.beginPath();
+ ctx.ellipse(64 + Math.sin(y * 0.1) * 18, y, 42, 6, 0.15, 0, Math.PI * 2);
+ ctx.fill();
+ }
+ } else {
+ ctx.strokeStyle = 'rgba(225, 255, 220, 0.95)';
+ ctx.lineWidth = 4;
+ ctx.beginPath();
+ ctx.moveTo(64, 256);
+ ctx.lineTo(64, 8);
+ ctx.stroke();
+
+ bctx.strokeStyle = '#ffffff';
+ bctx.lineWidth = 4;
+ bctx.beginPath();
+ bctx.moveTo(64, 256);
+ bctx.lineTo(64, 8);
+ bctx.stroke();
+
+ for (let y = 24; y < 245; y += 18) {
+ for (const side of [-1, 1]) {
+ ctx.strokeStyle = 'rgba(210, 250, 210, 0.68)';
+ ctx.lineWidth = 1.8;
+ ctx.beginPath();
+ ctx.moveTo(64, y);
+ ctx.quadraticCurveTo(64 + side * 28, y - 10, 64 + side * 58, y - 24);
+ ctx.stroke();
+
+ bctx.strokeStyle = '#d0d0d0';
+ bctx.lineWidth = 1.8;
+ bctx.beginPath();
+ bctx.moveTo(64, y);
+ bctx.quadraticCurveTo(64 + side * 28, y - 10, 64 + side * 58, y - 24);
+ bctx.stroke();
+ }
+ }
+ }
+
+ const mapTex = new THREE.CanvasTexture(c);
+ const bumpTex = new THREE.CanvasTexture(b);
+ return { mapTex, bumpTex };
+ }
+
+ const parallelLeafTex = createLeafTextureSet('parallel');
+ const pinnateLeafTex = createLeafTextureSet('pinnate');
+
+ // Variety 1: Tall Veined Ribbon Vallisneria (高大虎斑紋苦草)
  function createRibbonBlade(height, width, baseColorHex, tipColorHex) {
- const segsY = 14;
- const geo = new THREE.PlaneGeometry(width, height, 2, segsY);
+ const segsY = 18;
+ const geo = new THREE.PlaneGeometry(width, height, 3, segsY);
  geo.translate(0, height * 0.5, 0);
 
  const pos = geo.attributes.position;
@@ -1089,12 +1172,12 @@
  const x = pos.getX(i);
  const t = THREE.MathUtils.clamp(y / height, 0, 1);
 
- const taper = Math.sin(Math.pow(t, 0.65) * Math.PI * 0.88) * 1.15 + (1 - t) * 0.25;
- const ruffle = Math.sin(t * Math.PI * 5.0) * 0.02 * Math.sign(x);
+ const taper = Math.sin(Math.pow(t, 0.65) * Math.PI * 0.88) * 1.18 + (1 - t) * 0.25;
+ const ruffle = Math.sin(t * Math.PI * 6.0) * 0.024 * Math.sign(x);
  pos.setX(i, x * taper + ruffle);
- pos.setZ(i, Math.sin(t * Math.PI * 2.2) * 0.035);
+ pos.setZ(i, Math.sin(t * Math.PI * 2.5) * 0.045);
 
- cTemp.copy(cBase).lerp(cTip, Math.pow(t, 0.85));
+ cTemp.copy(cBase).lerp(cTip, Math.pow(t, 0.8));
  colors[i * 3] = cTemp.r;
  colors[i * 3 + 1] = cTemp.g;
  colors[i * 3 + 2] = cTemp.b;
@@ -1103,8 +1186,15 @@
  geo.computeVertexNormals();
 
  const mat = new THREE.MeshStandardMaterial({
- vertexColors: true, roughness: 0.46, metalness: 0.04,
- side: THREE.DoubleSide, transparent: true, opacity: 0.92
+ vertexColors: true,
+ map: parallelLeafTex.mapTex,
+ bumpMap: parallelLeafTex.bumpTex,
+ bumpScale: 0.008,
+ roughness: 0.42,
+ metalness: 0.04,
+ side: THREE.DoubleSide,
+ transparent: true,
+ opacity: 0.94
  });
  const mesh = new THREE.Mesh(geo, mat);
  mesh.userData.restPos = new Float32Array(pos.array);
@@ -1112,9 +1202,10 @@
  return mesh;
  }
 
+ // Variety 2: Pinnate-Veined Amazon Sword Broad-Leaf Plant (羽狀葉脈皇冠草)
  function createBroadSwordLeaf(height, maxWidth) {
- const segsY = 12;
- const geo = new THREE.PlaneGeometry(maxWidth, height, 2, segsY);
+ const segsY = 14;
+ const geo = new THREE.PlaneGeometry(maxWidth, height, 4, segsY);
  geo.translate(0, height * 0.5, 0);
  const pos = geo.attributes.position;
  const colors = new Float32Array(pos.count * 3);
@@ -1126,11 +1217,12 @@
  const y = pos.getY(i);
  const x = pos.getX(i);
  const t = THREE.MathUtils.clamp(y / height, 0, 1);
- const widthProfile = t < 0.25 ? 0.18 : Math.sin(((t - 0.25) / 0.75) * Math.PI);
- pos.setX(i, x * widthProfile);
- pos.setZ(i, Math.abs(x) * 0.18 + Math.sin(t * Math.PI) * 0.06);
+ const widthProfile = t < 0.22 ? 0.16 : Math.sin(((t - 0.22) / 0.78) * Math.PI);
+ const serration = t > 0.25 ? (1.0 + Math.sin(t * Math.PI * 16.0) * 0.05) : 1.0;
+ pos.setX(i, x * widthProfile * serration);
+ pos.setZ(i, Math.abs(x) * 0.22 + Math.sin(t * Math.PI) * 0.075);
 
- cTemp.copy(cStem).lerp(cLeaf, Math.pow(t, 0.7));
+ cTemp.copy(cStem).lerp(cLeaf, Math.pow(t, 0.68));
  colors[i * 3] = cTemp.r;
  colors[i * 3 + 1] = cTemp.g;
  colors[i * 3 + 2] = cTemp.b;
@@ -1139,7 +1231,12 @@
  geo.computeVertexNormals();
 
  const mat = new THREE.MeshStandardMaterial({
- vertexColors: true, roughness: 0.42, side: THREE.DoubleSide
+ vertexColors: true,
+ map: pinnateLeafTex.mapTex,
+ bumpMap: pinnateLeafTex.bumpTex,
+ bumpScale: 0.01,
+ roughness: 0.38,
+ side: THREE.DoubleSide
  });
  const mesh = new THREE.Mesh(geo, mat);
  mesh.userData.restPos = new Float32Array(pos.array);
@@ -1147,25 +1244,30 @@
  return mesh;
  }
 
+ // Variety 3: Tall Red Rotala / Ludwigia Stem Plant (高挑紅宮廷水草)
  function createRedStemPlant(height) {
  const stemGroup = new THREE.Group();
- const stemGeo = new THREE.CylinderGeometry(0.008, 0.013, height, 6);
+ const stemGeo = new THREE.CylinderGeometry(0.008, 0.014, height, 6);
  stemGeo.translate(0, height * 0.5, 0);
  const stemMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.5 });
  stemGroup.add(new THREE.Mesh(stemGeo, stemMat));
 
- const leafGeo = new THREE.CircleGeometry(0.032, 7);
- leafGeo.scale(1.4, 0.65, 1.0);
- leafGeo.translate(0.036, 0, 0);
+ const leafGeo = new THREE.CircleGeometry(0.036, 8);
+ leafGeo.scale(1.45, 0.68, 1.0);
+ leafGeo.translate(0.04, 0, 0);
 
- const tiers = Math.floor(height / 0.11);
+ const tiers = Math.floor(height / 0.105);
  for (let k = 1; k <= tiers; k++) {
  const t = k / tiers;
- const y = t * height * 0.95;
+ const y = t * height * 0.96;
  const leafColor = new THREE.Color(0xb91c1c).lerp(new THREE.Color(0xfda4af), t);
  const leafMat = new THREE.MeshStandardMaterial({
- color: leafColor, roughness: 0.45, side: THREE.DoubleSide,
- emissive: new THREE.Color(0xf43f5e), emissiveIntensity: 0.0
+ color: leafColor,
+ map: pinnateLeafTex.mapTex,
+ roughness: 0.42,
+ side: THREE.DoubleSide,
+ emissive: new THREE.Color(0xf43f5e),
+ emissiveIntensity: 0.0
  });
  nightGlowProps.push({ mat: leafMat, strength: 0.35 });
 
@@ -1174,37 +1276,74 @@
  leaf.position.y = y;
  leaf.rotation.y = side + k * 0.95;
  leaf.rotation.z = 0.25;
- leaf.scale.setScalar(1.05 - t * 0.35);
+ leaf.scale.setScalar(1.08 - t * 0.32);
  stemGroup.add(leaf);
  }
  }
  return stemGroup;
  }
 
+ // Variety 4: Giant Serrated Bladder Kelp (高大鋸齒邊緣氣囊巨藻)
  function createBladderKelp(height) {
  const kelpGroup = new THREE.Group();
- const blade = createRibbonBlade(height, 0.11, 0x115e59, 0x2dd4bf);
+ const segsY = 20;
+ const geo = new THREE.PlaneGeometry(0.13, height, 3, segsY);
+ geo.translate(0, height * 0.5, 0);
+ const pos = geo.attributes.position;
+ const colors = new Float32Array(pos.count * 3);
+ const cBase = new THREE.Color(0x115e59);
+ const cTip = new THREE.Color(0x5eead4);
+ const cTemp = new THREE.Color();
+
+ for (let i = 0; i < pos.count; i++) {
+ const y = pos.getY(i);
+ const x = pos.getX(i);
+ const t = y / height;
+ const saw = 1.0 + Math.sin(t * Math.PI * 18.0) * 0.16;
+ const taper = Math.sin(Math.pow(t, 0.6) * Math.PI * 0.9) * 1.15 + 0.18;
+ pos.setX(i, x * taper * saw);
+ pos.setZ(i, Math.sin(t * Math.PI * 3.0) * 0.05);
+ cTemp.copy(cBase).lerp(cTip, Math.pow(t, 0.78));
+ colors[i * 3] = cTemp.r;
+ colors[i * 3 + 1] = cTemp.g;
+ colors[i * 3 + 2] = cTemp.b;
+ }
+ geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+ geo.computeVertexNormals();
+
+ const mat = new THREE.MeshStandardMaterial({
+ vertexColors: true,
+ map: parallelLeafTex.mapTex,
+ bumpMap: parallelLeafTex.bumpTex,
+ bumpScale: 0.008,
+ roughness: 0.42,
+ side: THREE.DoubleSide
+ });
+ const blade = new THREE.Mesh(geo, mat);
+ blade.userData.restPos = new Float32Array(pos.array);
+ blade.userData.height = height;
  kelpGroup.add(blade);
 
- const bladderGeo = new THREE.SphereGeometry(0.022, 8, 8);
+ const bladderGeo = new THREE.SphereGeometry(0.024, 8, 8);
  const bladderMat = new THREE.MeshPhysicalMaterial({
  color: 0x5eead4, roughness: 0.25,
  emissive: new THREE.Color(0x2dd4bf), emissiveIntensity: 0.0
  });
  nightGlowProps.push({ mat: bladderMat, strength: 0.55 });
 
- for (let b = 1; b <= 4; b++) {
- const frac = b / 5;
+ for (let b = 1; b <= 5; b++) {
+ const frac = b / 6;
  const bladder = new THREE.Mesh(bladderGeo, bladderMat);
- bladder.position.set((b % 2 === 0 ? 1 : -1) * 0.035, height * frac, 0);
+ bladder.position.set((b % 2 === 0 ? 1 : -1) * 0.04, height * frac, 0);
  kelpGroup.add(bladder);
  }
  return { group: kelpGroup, blade };
  }
 
+ // Variety 5: Tall Corkscrew Vallisneria (高挑螺旋水草)
  function createCorkscrewBlade(height) {
- const segsY = 18;
- const geo = new THREE.PlaneGeometry(0.065, height, 2, segsY);
+ const segsY = 22;
+ const geo = new THREE.PlaneGeometry(0.072, height, 2, segsY);
  geo.translate(0, height * 0.5, 0);
  const pos = geo.attributes.position;
  const colors = new Float32Array(pos.count * 3);
@@ -1216,8 +1355,8 @@
  const y = pos.getY(i);
  const x = pos.getX(i);
  const t = THREE.MathUtils.clamp(y / height, 0, 1);
- const twist = t * Math.PI * 5.5;
- const width = x * (1.0 - t * 0.65);
+ const twist = t * Math.PI * 6.5;
+ const width = x * (1.0 - t * 0.6);
  pos.setX(i, Math.cos(twist) * width);
  pos.setZ(i, Math.sin(twist) * width);
 
@@ -1230,12 +1369,92 @@
  geo.computeVertexNormals();
 
  const mat = new THREE.MeshStandardMaterial({
- vertexColors: true, roughness: 0.45, side: THREE.DoubleSide
+ vertexColors: true,
+ map: parallelLeafTex.mapTex,
+ roughness: 0.42,
+ side: THREE.DoubleSide
  });
  const mesh = new THREE.Mesh(geo, mat);
  mesh.userData.restPos = new Float32Array(pos.array);
  mesh.userData.height = height;
  return mesh;
+ }
+
+ // Variety 6: Feathery Cabomba / Hornwort Foxtail Plant (羽毛水蘊草／金魚藻)
+ function createCabombaFoxtail(height) {
+ const group = new THREE.Group();
+ const stemGeo = new THREE.CylinderGeometry(0.007, 0.012, height, 6);
+ stemGeo.translate(0, height * 0.5, 0);
+ const stemMat = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.5 });
+ group.add(new THREE.Mesh(stemGeo, stemMat));
+
+ const needleGeo = new THREE.ConeGeometry(0.0045, 0.068, 4);
+ needleGeo.rotateZ(-Math.PI / 2);
+ needleGeo.translate(0.034, 0, 0);
+
+ const whorls = Math.floor(height / 0.075);
+ for (let w = 1; w <= whorls; w++) {
+ const t = w / whorls;
+ const y = t * height * 0.96;
+ const col = new THREE.Color(0x15803d).lerp(new THREE.Color(0x86efac), t);
+ const needleMat = new THREE.MeshStandardMaterial({
+ color: col, roughness: 0.45,
+ emissive: new THREE.Color(0x4ade80), emissiveIntensity: 0.0
+ });
+ nightGlowProps.push({ mat: needleMat, strength: 0.28 });
+
+ const fanCount = 6;
+ for (let f = 0; f < fanCount; f++) {
+ const ang = (f / fanCount) * Math.PI * 2 + w * 0.52;
+ const needle = new THREE.Mesh(needleGeo, needleMat);
+ needle.position.y = y;
+ needle.rotation.y = ang;
+ needle.rotation.z = 0.28;
+ needle.scale.setScalar(1.05 - t * 0.28);
+ group.add(needle);
+ }
+ }
+ return group;
+ }
+
+ // Variety 7: Anubias Nana Broad Heart-Leaf Clump (小榕／水榕)
+ function createAnubiasClump(scale = 1.0) {
+ const clump = new THREE.Group();
+ const leafShape = new THREE.Shape();
+ leafShape.moveTo(0, 0);
+ leafShape.bezierCurveTo(0.06, 0.02, 0.08, 0.11, 0, 0.16);
+ leafShape.bezierCurveTo(-0.08, 0.11, -0.06, 0.02, 0, 0);
+ const leafGeo = new THREE.ShapeGeometry(leafShape, 10);
+
+ const leafMat = new THREE.MeshPhysicalMaterial({
+ color: 0x15803d,
+ map: pinnateLeafTex.mapTex,
+ bumpMap: pinnateLeafTex.bumpTex,
+ bumpScale: 0.008,
+ roughness: 0.28,
+ clearcoat: 0.45,
+ side: THREE.DoubleSide
+ });
+
+ for (let i = 0; i < 7; i++) {
+ const ang = (i / 7) * Math.PI * 2 + Math.random() * 0.3;
+ const stalkH = 0.12 + Math.random() * 0.12;
+ const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.007, stalkH, 5), leafMat);
+ stalk.position.y = stalkH * 0.5;
+
+ const leaf = new THREE.Mesh(leafGeo, leafMat);
+ leaf.position.y = stalkH;
+ leaf.rotation.x = 0.75 + Math.random() * 0.35;
+ leaf.scale.setScalar(0.85 + Math.random() * 0.35);
+
+ const branch = new THREE.Group();
+ branch.add(stalk, leaf);
+ branch.rotation.y = ang;
+ branch.rotation.z = 0.22;
+ clump.add(branch);
+ }
+ clump.scale.setScalar(scale);
+ return clump;
  }
 
  const PLANT_PALETTES = [
@@ -1245,64 +1464,78 @@
  { base: 0x2d6a4f, tip: 0x95d5b2 }
  ];
 
- for (let c = 0; c < 22; c++) {
- const clusterAngle = (c / 22) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
- const clusterRad = 0.28 + Math.random() * 1.68;
+ for (let c = 0; c < 26; c++) {
+ const clusterAngle = (c / 26) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+ const clusterRad = 0.28 + Math.random() * 1.72;
  const cx = Math.cos(clusterAngle) * clusterRad;
  const cz = Math.sin(clusterAngle) * clusterRad;
  const cy = getFloorY(cx, cz) - 0.01;
- const variety = c % 5;
+ const variety = c % 7;
 
  if (variety === 0) {
  const pal = PLANT_PALETTES[c % PLANT_PALETTES.length];
  for (let b = 0; b < 5; b++) {
- const h = 0.9 + Math.random() * 1.2;
- const blade = createRibbonBlade(h, 0.09, pal.base, pal.tip);
+ const h = 1.45 + Math.random() * 1.35;
+ const blade = createRibbonBlade(h, 0.095, pal.base, pal.tip);
  const ang = (b / 5) * Math.PI * 2;
  blade.position.set(cx + Math.cos(ang) * 0.08, cy, cz + Math.sin(ang) * 0.08);
  blade.rotation.y = ang + Math.random() * 0.6;
  tankGroup.add(blade);
- seaweeds.push({ mesh: blade, phase: c + b * 0.5, freq: 1.5, amp: 0.095 });
+ seaweeds.push({ mesh: blade, phase: c + b * 0.5, freq: 1.5, amp: 0.11 });
  }
  } else if (variety === 1) {
  for (let b = 0; b < 5; b++) {
- const h = 0.65 + Math.random() * 0.55;
- const leaf = createBroadSwordLeaf(h, 0.22);
+ const h = 0.85 + Math.random() * 0.75;
+ const leaf = createBroadSwordLeaf(h, 0.24);
  const ang = (b / 5) * Math.PI * 2 + 0.3;
  leaf.position.set(cx + Math.cos(ang) * 0.05, cy, cz + Math.sin(ang) * 0.05);
  leaf.rotation.y = ang;
  leaf.rotation.z = 0.24;
  tankGroup.add(leaf);
- seaweeds.push({ mesh: leaf, phase: c * 0.8 + b, freq: 1.15, amp: 0.065 });
+ seaweeds.push({ mesh: leaf, phase: c * 0.8 + b, freq: 1.15, amp: 0.075 });
  }
  } else if (variety === 2) {
  for (let s = 0; s < 4; s++) {
- const h = 0.75 + Math.random() * 0.75;
+ const h = 1.2 + Math.random() * 1.15;
  const stem = createRedStemPlant(h);
  const ang = (s / 4) * Math.PI * 2;
  stem.position.set(cx + Math.cos(ang) * 0.09, cy, cz + Math.sin(ang) * 0.09);
  tankGroup.add(stem);
- seaweeds.push({ group: stem, phase: c + s * 0.7, freq: 1.4, amp: 0.07 });
+ seaweeds.push({ group: stem, phase: c + s * 0.7, freq: 1.4, amp: 0.08 });
  }
  } else if (variety === 3) {
  for (let k = 0; k < 3; k++) {
- const h = 1.1 + Math.random() * 0.95;
+ const h = 1.55 + Math.random() * 1.25;
  const kelp = createBladderKelp(h);
  const ang = (k / 3) * Math.PI * 2;
  kelp.group.position.set(cx + Math.cos(ang) * 0.09, cy, cz + Math.sin(ang) * 0.09);
  kelp.group.rotation.y = ang;
  tankGroup.add(kelp.group);
- seaweeds.push({ mesh: kelp.blade, phase: c + k, freq: 1.6, amp: 0.11 });
+ seaweeds.push({ mesh: kelp.blade, phase: c + k, freq: 1.6, amp: 0.12 });
  }
- } else {
+ } else if (variety === 4) {
  for (let t = 0; t < 5; t++) {
- const h = 0.8 + Math.random() * 0.85;
+ const h = 1.25 + Math.random() * 1.1;
  const cork = createCorkscrewBlade(h);
  const ang = (t / 5) * Math.PI * 2;
  cork.position.set(cx + Math.cos(ang) * 0.07, cy, cz + Math.sin(ang) * 0.07);
  tankGroup.add(cork);
- seaweeds.push({ mesh: cork, phase: c + t * 0.6, freq: 1.45, amp: 0.08 });
+ seaweeds.push({ mesh: cork, phase: c + t * 0.6, freq: 1.45, amp: 0.09 });
  }
+ } else if (variety === 5) {
+ for (let f = 0; f < 4; f++) {
+ const h = 1.15 + Math.random() * 1.15;
+ const fox = createCabombaFoxtail(h);
+ const ang = (f / 4) * Math.PI * 2;
+ fox.position.set(cx + Math.cos(ang) * 0.08, cy, cz + Math.sin(ang) * 0.08);
+ tankGroup.add(fox);
+ seaweeds.push({ group: fox, phase: c + f * 0.65, freq: 1.35, amp: 0.08 });
+ }
+ } else {
+ const anubias = createAnubiasClump(0.95 + Math.random() * 0.35);
+ anubias.position.set(cx, cy, cz);
+ tankGroup.add(anubias);
+ seaweeds.push({ group: anubias, phase: c * 0.9, freq: 1.1, amp: 0.04 });
  }
  }
 
@@ -1843,12 +2076,12 @@
  bodyScale: [1.0, 1.0, 1.0], baseScale: 0.62, speed: 0.34
  },
  {
- name: '小丑魚', archetype: 'clownfish',
+ name: '小丑魚', schooling: true, archetype: 'clownfish',
  body: 0xff5e1a, belly: 0xffedd5, stripe: 0xffffff, fin: 0xff7b29, glow: 0xff8c42,
  bodyScale: [1.55, 0.92, 0.52], tailFan: 1.08, baseScale: 0.48, speed: 0.62
  },
  {
- name: '藍倒吊', archetype: 'tang',
+ name: '藍倒吊', schooling: true, archetype: 'tang',
  body: 0x1d4ed8, belly: 0x38bdf8, stripe: 0x0f172a, fin: 0xfacc15, glow: 0x38bdf8,
  bodyScale: [1.62, 0.98, 0.46], tailFan: 1.18, baseScale: 0.5, speed: 0.68
  },
@@ -1868,12 +2101,12 @@
  bodyScale: [1.18, 1.15, 0.95], tailFan: 0.85, baseScale: 0.46, speed: 0.45
  },
  {
- name: '海金魚', archetype: 'standard',
+ name: '海金魚', schooling: true, archetype: 'standard',
  body: 0xf43f5e, belly: 0xfdba74, stripe: 0xfecdd3, fin: 0xfb7185, glow: 0xff4d94,
  bodyScale: [1.75, 0.85, 0.46], tailFan: 1.32, baseScale: 0.46, speed: 0.66
  },
  {
- name: '日光燈魚', archetype: 'neon',
+ name: '日光燈魚', schooling: true, archetype: 'neon',
  body: 0x0ea5e9, belly: 0xf8fafc, stripe: 0xef4444, fin: 0x38bdf8, glow: 0x2dd4bf,
  bodyScale: [1.88, 0.78, 0.44], tailFan: 1.12, baseScale: 0.42, speed: 0.72
  },
@@ -2341,7 +2574,7 @@
  return new THREE.Vector3(0, 0, 0);
  }
 
- const INITIAL_ROSTER = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1];
+ const INITIAL_ROSTER = [0, 1, 4, 5, 6, 9, 8, 8, 8, 8, 8, 7, 7, 7, 7, 3, 3, 2, 2];
  for (const idx of INITIAL_ROSTER) {
  createFish(idx);
  }
@@ -2795,7 +3028,51 @@
  const desired = goal.clone().sub(f.root.position);
  if (desired.lengthSq() > 0.0001) {
  desired.normalize().multiplyScalar(currentSpeed);
- f.velocity.lerp(desired, 0.042);
+ }
+
+ // Boids Schooling Behavior (Separation, Alignment, Cohesion) for gregarious tropical species
+ if (f.species.schooling) {
+ const sepForce = new THREE.Vector3();
+ const alignVel = new THREE.Vector3();
+ const cohCenter = new THREE.Vector3();
+ let schoolNeighbors = 0;
+
+ for (const other of fishes) {
+ if (other === f) continue;
+ const diff = f.root.position.clone().sub(other.root.position);
+ const dist = diff.length();
+ if (dist < 0.0001) continue;
+
+ if (dist < 0.34) {
+ sepForce.add(diff.normalize().divideScalar(dist));
+ }
+ if (other.species.name === f.species.name && dist < 1.2) {
+ alignVel.add(other.velocity);
+ cohCenter.add(other.root.position);
+ schoolNeighbors++;
+ }
+ }
+
+ desired.addScaledVector(sepForce, 0.32);
+ if (schoolNeighbors > 0) {
+ alignVel.divideScalar(schoolNeighbors);
+ cohCenter.divideScalar(schoolNeighbors).sub(f.root.position);
+ desired.lerp(alignVel.normalize().multiplyScalar(currentSpeed), 0.45);
+ desired.addScaledVector(cohCenter, 0.58);
+ if (pellets.length === 0 && f.attractTimer <= 0) {
+ for (const other of fishes) {
+ if (other !== f && other.species.name === f.species.name && other.root.position.distanceTo(f.root.position) < 0.95) {
+ f.target.lerp(other.target, 0.1);
+ break;
+ }
+ }
+ }
+ }
+ }
+
+ if (desired.lengthSq() > 0.0001) {
+ desired.normalize().multiplyScalar(currentSpeed);
+ f.velocity.lerp(desired, f.species.schooling ? 0.068 : 0.042);
  }
 
  if (arch === 'jellyfish') {
