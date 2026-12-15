@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>AR 球型玻璃水族箱</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #08121e;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+    }
+    #camera-feed {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      z-index: 0;
+      display: none;
+    }
+    #fallback-bg {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      background: radial-gradient(circle at 30% 25%, #2a4b6c 0%, #15283c 45%, #09131f 100%);
+      overflow: hidden;
+    }
+    .bokeh {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(24px);
+      opacity: 0.45;
+      animation: floatBokeh 14s infinite ease-in-out alternate;
+    }
+    @keyframes floatBokeh {
+      0% { transform: translate(0, 0) scale(1); }
+      100% { transform: translate(30px, -40px) scale(1.18); }
+    }
+    #gl-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      touch-action: none;
+    }
+    #hud {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: env(safe-area-inset-top, 16px) 16px env(safe-area-inset-bottom, 20px);
+    }
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 8px;
+    }
+    .badge {
+      background: rgba(15, 30, 48, 0.55);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      color: #eef7ff;
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      letter-spacing: 0.5px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+    }
+    .hint-pill {
+      align-self: center;
+      background: rgba(10, 22, 36, 0.5);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: rgba(255, 255, 255, 0.9);
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      transition: opacity 0.4s ease;
+    }
+    .bottom-controls {
+      display: flex;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      pointer-events: auto;
+    }
+    .btn {
+      background: rgba(18, 38, 60, 0.65);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      color: #ffffff;
+      padding: 11px 16px;
+      border-radius: 999px;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+      transition: transform 0.12s ease, background 0.2s ease;
+    }
+    .btn:active {
+      transform: scale(0.95);
+    }
+    .btn.active {
+      background: rgba(34, 150, 210, 0.65);
+      border-color: rgba(140, 220, 255, 0.7);
+    }
+  </style>
+</head>
+<body>
+  <video id="camera-feed" autoplay playsinline muted></video>
+  <div id="fallback-bg">
+    <div class="bokeh" style="width:220px;height:220px;background:#3ea6ff;top:12%;left:15%;"></div>
+    <div class="bokeh" style="width:260px;height:260px;background:#26d0ce;bottom:18%;right:12%;animation-delay:-4s;"></div>
+    <div class="bokeh" style="width:180px;height:180px;background:#7b61ff;top:52%;left:58%;animation-delay:-8s;"></div>
+  </div>
+  <canvas id="gl-canvas"></canvas>
+
+  <div id="hud">
+    <div class="top-bar">
+      <div class="badge">🫧 AR 球型水族箱</div>
+      <div class="badge" id="status-badge">魚群：6 隻</div>
+    </div>
+    <div class="hint-pill" id="hint-text">點上方水面餵食 ・ 點下方玻璃吸引魚群 ・ 轉動手機環視</div>
+    <div class="bottom-controls">
+      <button class="btn active" id="btn-camera">📷 AR 相機</button>
+      <button class="btn" id="btn-gyro">🧭 體感視角</button>
+      <button class="btn" id="btn-feed">🍤 撒飼料</button>
+      <button class="btn" id="btn-add-fish">🐠 新增魚兒</button>
+    </div>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    const canvas = document.getElementById('gl-canvas');
+    const videoEl = document.getElementById('camera-feed');
+    const fallbackBg = document.getElementById('fallback-bg');
+    const statusBadge = document.getElementById('status-badge');
+    const btnCamera = document.getElementById('btn-camera');
+    const btnGyro = document.getElementById('btn-gyro');
+    const btnFeed = document.getElementById('btn-feed');
+    const btnAddFish = document.getElementById('btn-add-fish');
+
+    // Scene & Renderer
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 0.35, 6.2);
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas,
+      alpha: true,
+      antialias: true,
+      powerPreference: 'high-performance'
+    });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+
+    const controls = new OrbitControls(camera, canvas);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.enablePan = false;
+    controls.minDistance = 3.6;
+    controls.maxDistance = 9.5;
+
+    // Lighting
+    const hemiLight = new THREE.HemisphereLight(0xdff5ff, 0x264863, 1.35);
+    scene.add(hemiLight);
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.0);
+    keyLight.position.set(4, 7, 5);
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0x7fd8ff, 1.1);
+    rimLight.position.set(-5, -2, -4);
+    scene.add(rimLight);
+
+    // Aquarium Root Group (rotated by gyro)
+    const tankGroup = new THREE.Group();
+    scene.add(tankGroup);
+
+    const TANK_RADIUS = 2.0;
+
+    // 1. Outer Glass Sphere with Physical + Fresnel Rim Glow
+    const glassGeo = new THREE.SphereGeometry(TANK_RADIUS, 64, 64);
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: 0xdff6ff,
+      transparent: true,
+      opacity: 0.22,
+      roughness: 0.06,
+      metalness: 0.0,
+      ior: 1.48,
+      reflectivity: 0.9,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.05,
+      depthWrite: false,
+      side: THREE.FrontSide
+    });
+    const glassSphere = new THREE.Mesh(glassGeo, glassMat);
+    tankGroup.add(glassSphere);
+
+    // Fresnel rim shader shell for clear silhouette against live camera
+    const fresnelMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: {
+        uColor: { value: new THREE.Color(0x9be7ff) }
+      },
+      vertexShader: `
+        varying vec3 vNormal;
+        varying vec3 vViewPosition;
+        void main() {
+          vNormal = normalize(normalMatrix * normal);
+          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+          vViewPosition = -mvPosition.xyz;
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uColor;
+        varying vec3 vNormal;
+        varying vec3 vViewPosition;
+        void main() {
+          vec3 normal = normalize(vNormal);
+          vec3 viewDir = normalize(vViewPosition);
+          float fresnel = pow(1.0 - abs(dot(normal, viewDir)), 3.2);
+          gl_FragColor = vec4(uColor, fresnel * 0.65);
+        }
+      `
+    });
+    const fresnelShell = new THREE.Mesh(new THREE.SphereGeometry(TANK_RADIUS * 1.003, 64, 64), fresnelMat);
+    tankGroup.add(fresnelShell);
+
+    // 2. Water Surface Disc near top of sphere (y = 1.15 -> radius = sqrt(4 - 1.3225) = 1.636)
+    const WATER_Y = 1.12;
+    const WATER_R = Math.sqrt(TANK_RADIUS * TANK_RADIUS - WATER_Y * WATER_Y);
+    const waterGeo = new THREE.CircleGeometry(WATER_R * 0.99, 64);
+    waterGeo.rotateX(-Math.PI / 2);
+    const waterMat = new THREE.MeshPhysicalMaterial({
+      color: 0x7be0ff,
+      transparent: true,
+      opacity: 0.28,
+      roughness: 0.12,
+      metalness: 0.05,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+    const waterSurface = new THREE.Mesh(waterGeo, waterMat);
+    waterSurface.position.y = WATER_Y;
+    tankGroup.add(waterSurface);
+
+    // Ripples on water surface
+    const ripples = [];
+    function spawnRipple(x, z) {
+      const ringGeo = new THREE.RingGeometry(0.03, 0.06, 32);
+      ringGeo.rotateX(-Math.PI / 2);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0xd8f8ff,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.position.set(x, WATER_Y + 0.005, z);
+      tankGroup.add(ring);
+      ripples.push({ mesh: ring, age: 0 });
+    }
+
+    // 3. Gravel & Pebbles at bottom
+    const gravelGroup = new THREE.Group();
+    tankGroup.add(gravelGroup);
+    const pebbleColors = [0x8d99ae, 0xa8dadc, 0xe9c46a, 0x6d597a, 0x90be6d];
+    for (let i = 0; i < 42; i++) {
+      const r = Math.random() * 1.12;
+      const theta = Math.random() * Math.PI * 2;
+      const x = Math.cos(theta) * r;
+      const z = Math.sin(theta) * r;
+      const bowlY = -Math.sqrt(Math.max(0.1, TANK_RADIUS * TANK_RADIUS - r * r)) + 0.08;
+      const pSize = 0.07 + Math.random() * 0.09;
+      const pGeo = new THREE.DodecahedronGeometry(pSize, 1);
+      pGeo.scale(1.2, 0.65, 1.0);
+      const pMat = new THREE.MeshStandardMaterial({
+        color: pebbleColors[i % pebbleColors.length],
+        roughness: 0.75
+      });
+      const pebble = new THREE.Mesh(pGeo, pMat);
+      pebble.position.set(x, bowlY, z);
+      pebble.rotation.set(Math.random(), Math.random() * Math.PI, Math.random());
+      gravelGroup.add(pebble);
+    }
+
+    // 4. Seaweed Blades
+    const seaweeds = [];
+    for (let s = 0; s < 14; s++) {
+      const angle = (s / 14) * Math.PI * 2 + Math.random() * 0.3;
+      const rad = 0.35 + Math.random() * 0.65;
+      const bx = Math.cos(angle) * rad;
+      const bz = Math.sin(angle) * rad;
+      const by = -Math.sqrt(TANK_RADIUS * TANK_RADIUS - rad * rad) + 0.06;
+
+      const bladeGroup = new THREE.Group();
+      bladeGroup.position.set(bx, by, bz);
+      const segCount = 6;
+      const height = 0.65 + Math.random() * 0.75;
+      const segGeo = new THREE.ConeGeometry(0.055, height, 6, segCount);
+      segGeo.translate(0, height * 0.5, 0);
+      const segMat = new THREE.MeshStandardMaterial({
+        color: s % 2 === 0 ? 0x2a9d8f : 0x52b788,
+        roughness: 0.6
+      });
+      const blade = new THREE.Mesh(segGeo, segMat);
+      bladeGroup.add(blade);
+      tankGroup.add(bladeGroup);
+      seaweeds.push({ group: bladeGroup, phase: Math.random() * Math.PI * 2 });
+    }
+
+    // 5. Rising Bubbles
+    const bubbles = [];
+    const bubbleGeo = new THREE.SphereGeometry(0.025, 10, 10);
+    const bubbleMat = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.55,
+      roughness: 0.1
+    });
+    for (let i = 0; i < 24; i++) {
+      const b = new THREE.Mesh(bubbleGeo, bubbleMat);
+      const s = 0.5 + Math.random() * 1.1;
+      b.scale.setScalar(s);
+      resetBubble(b, true);
+      tankGroup.add(b);
+      bubbles.push({ mesh: b, speed: 0.35 + Math.random() * 0.35, wobble: Math.random() * 10 });
+    }
+
+    function resetBubble(mesh, randomY = false) {
+      const r = Math.random() * 0.85;
+      const a = Math.random() * Math.PI * 2;
+      mesh.position.x = Math.cos(a) * r;
+      mesh.position.z = Math.sin(a) * r;
+      const minY = -Math.sqrt(TANK_RADIUS * TANK_RADIUS - r * r) + 0.15;
+      mesh.position.y = randomY ? (minY + Math.random() * (WATER_Y - minY)) : minY;
+    }
+
+    // 6. Procedural Tropical Fish
+    const FISH_PALETTES = [
+      { body: 0xff6b35, stripe: 0xffffff, fin: 0xff9f1c }, // Clownfish
+      { body: 0x1d4ed8, stripe: 0xfacc15, fin: 0x38bdf8 }, // Blue Tang
+      { body: 0xf43f5e, stripe: 0xfda4af, fin: 0xfb7185 }, // Coral Pink
+      { body: 0xf59e0b, stripe: 0xfef08a, fin: 0xfbbf24 }, // Goldfish
+      { body: 0x10b981, stripe: 0xa7f3d0, fin: 0x34d399 }  // Emerald Neon
+    ];
+
+    const fishes = [];
+    function createFish(paletteIdx) {
+      const pal = FISH_PALETTES[paletteIdx % FISH_PALETTES.length];
+      const fishRoot = new THREE.Group();
+
+      // Body
+      const bodyGeo = new THREE.SphereGeometry(0.13, 18, 14);
+      bodyGeo.scale(1.65, 0.95, 0.52);
+      const bodyMat = new THREE.MeshStandardMaterial({
+        color: pal.body,
+        roughness: 0.35,
+        metalness: 0.08
+      });
+      const body = new THREE.Mesh(bodyGeo, bodyMat);
+      fishRoot.add(body);
+
+      // Stripe
+      const stripeGeo = new THREE.CylinderGeometry(0.115, 0.115, 0.055, 16);
+      stripeGeo.rotateZ(Math.PI / 2);
+      stripeGeo.scale(1.0, 0.98, 0.55);
+      const stripeMat = new THREE.MeshStandardMaterial({ color: pal.stripe, roughness: 0.4 });
+      const stripe = new THREE.Mesh(stripeGeo, stripeMat);
+      stripe.position.x = 0.02;
+      fishRoot.add(stripe);
+
+      // Eyes
+      const eyeGeo = new THREE.SphereGeometry(0.022, 8, 8);
+      const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+      const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
+      eyeL.position.set(0.14, 0.03, 0.052);
+      const eyeR = eyeL.clone();
+      eyeR.position.z = -0.052;
+      fishRoot.add(eyeL, eyeR);
+
+      // Tail Pivot
+      const tailPivot = new THREE.Group();
+      tailPivot.position.set(-0.19, 0, 0);
+      const tailGeo = new THREE.ConeGeometry(0.11, 0.18, 4);
+      tailGeo.rotateZ(Math.PI / 2);
+      tailGeo.scale(1.0, 1.15, 0.22);
+      const tailMat = new THREE.MeshStandardMaterial({
+        color: pal.fin,
+        roughness: 0.45,
+        side: THREE.DoubleSide
+      });
+      const tail = new THREE.Mesh(tailGeo, tailMat);
+      tail.position.x = -0.07;
+      tailPivot.add(tail);
+      fishRoot.add(tailPivot);
+
+      // Dorsal Fin
+      const dorsalGeo = new THREE.ConeGeometry(0.06, 0.11, 4);
+      dorsalGeo.scale(1.4, 1.0, 0.25);
+      const dorsal = new THREE.Mesh(dorsalGeo, tailMat);
+      dorsal.position.set(-0.02, 0.13, 0);
+      dorsal.rotation.z = 0.35;
+      fishRoot.add(dorsal);
+
+      const scale = 0.78 + Math.random() * 0.42;
+      fishRoot.scale.setScalar(scale);
+
+      // Spawn inside safe spherical water volume
+      const pos = randomPointInWater();
+      fishRoot.position.copy(pos);
+      tankGroup.add(fishRoot);
+
+      const fishData = {
+        root: fishRoot,
+        tailPivot,
+        velocity: new THREE.Vector3((Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 0.2, (Math.random() - 0.5) * 0.6),
+        target: randomPointInWater(),
+        speed: 0.48 + Math.random() * 0.32,
+        swimPhase: Math.random() * Math.PI * 2,
+        attractPoint: null,
+        attractTimer: 0
+      };
+      fishes.push(fishData);
+      statusBadge.textContent = `魚群：${fishes.length} 隻`;
+    }
+
+    function randomPointInWater() {
+      for (let tries = 0; tries < 20; tries++) {
+        const x = (Math.random() * 2 - 1) * 1.45;
+        const y = -1.25 + Math.random() * (WATER_Y - 0.22 + 1.25);
+        const z = (Math.random() * 2 - 1) * 1.45;
+        const p = new THREE.Vector3(x, y, z);
+        if (p.length() < TANK_RADIUS - 0.35 && y < WATER_Y - 0.18) {
+          return p;
+        }
+      }
+      return new THREE.Vector3(0, 0, 0);
+    }
+
+    for (let i = 0; i < 6; i++) createFish(i);
+
+    // 7. Food Pellets
+    const pellets = [];
+    const pelletGeo = new THREE.SphereGeometry(0.032, 8, 8);
+    const pelletMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.6 });
+
+    function dropFoodAt(x, z) {
+      const clampedR = Math.min(Math.hypot(x, z), WATER_R * 0.85);
+      const ang = Math.atan2(z, x);
+      const sx = Math.cos(ang) * clampedR;
+      const sz = Math.sin(ang) * clampedR;
+
+      spawnRipple(sx, sz);
+      for (let i = 0; i < 4; i++) {
+        const m = new THREE.Mesh(pelletGeo, pelletMat);
+        m.position.set(
+          sx + (Math.random() - 0.5) * 0.18,
+          WATER_Y - 0.02,
+          sz + (Math.random() - 0.5) * 0.18
+        );
+        tankGroup.add(m);
+        pellets.push({ mesh: m, sinkSpeed: 0.14 + Math.random() * 0.08 });
+      }
+    }
+
+    // 8. Tap / Click Interaction on Aquarium
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let downPos = { x: 0, y: 0 };
+
+    canvas.addEventListener('pointerdown', (e) => {
+      downPos = { x: e.clientX, y: e.clientY };
+    });
+
+    canvas.addEventListener('pointerup', (e) => {
+      const dist = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
+      if (dist > 10) return; // Ignore drag orbit
+
+      pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+      pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+
+      const hits = raycaster.intersectObject(glassSphere);
+      if (hits.length > 0) {
+        const localHit = tankGroup.worldToLocal(hits[0].point.clone());
+        if (localHit.y > 0.25) {
+          // Top half -> drop food
+          dropFoodAt(localHit.x, localHit.z);
+        } else {
+          // Bottom half -> tap glass to attract curious fish
+          const targetPt = localHit.clone().multiplyScalar(0.78);
+          targetPt.y = Math.min(targetPt.y, WATER_Y - 0.22);
+          fishes.forEach((f) => {
+            f.attractPoint = targetPt.clone().add(
+              new THREE.Vector3((Math.random() - 0.5) * 0.35, (Math.random() - 0.5) * 0.25, (Math.random() - 0.5) * 0.35)
+            );
+            f.attractTimer = 3.5;
+          });
+        }
+      }
+    });
+
+    // 9. Camera Background Setup
+    let cameraActive = false;
+    let currentStream = null;
+
+    async function enableCamera() {
+      try {
+        if (currentStream) {
+          currentStream.getTracks().forEach((t) => t.stop());
+        }
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false
+        });
+        currentStream = stream;
+        videoEl.srcObject = stream;
+        await videoEl.play();
+        videoEl.style.display = 'block';
+        fallbackBg.style.display = 'none';
+        cameraActive = true;
+        btnCamera.classList.add('active');
+        btnCamera.textContent = '📷 AR 相機中';
+      } catch (err) {
+        disableCamera();
+      }
+    }
+
+    function disableCamera() {
+      if (currentStream) {
+        currentStream.getTracks().forEach((t) => t.stop());
+        currentStream = null;
+      }
+      videoEl.style.display = 'none';
+      fallbackBg.style.display = 'block';
+      cameraActive = false;
+      btnCamera.classList.remove('active');
+      btnCamera.textContent = '🌌 散景背景';
+    }
+
+    btnCamera.addEventListener('click', () => {
+      if (cameraActive) disableCamera();
+      else enableCamera();
+    });
+
+    // Auto-attempt camera on startup
+    enableCamera();
+
+    // 10. Gyroscope / DeviceOrientation Parallax
+    let gyroEnabled = false;
+    let baseAlpha = null;
+    const targetTankEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+
+    function handleOrientation(event) {
+      if (!gyroEnabled || event.alpha === null || event.beta === null) return;
+      if (baseAlpha === null) baseAlpha = event.alpha;
+
+      const deltaAlpha = THREE.MathUtils.degToRad(event.alpha - baseAlpha);
+      const betaClamped = THREE.MathUtils.clamp(event.beta - 55, -45, 45);
+      const tiltX = THREE.MathUtils.degToRad(betaClamped) * 0.65;
+
+      targetTankEuler.y = -deltaAlpha * 0.85;
+      targetTankEuler.x = tiltX;
+    }
+
+    btnGyro.addEventListener('click', async () => {
+      if (gyroEnabled) {
+        gyroEnabled = false;
+        baseAlpha = null;
+        targetTankEuler.set(0, 0, 0);
+        btnGyro.classList.remove('active');
+        return;
+      }
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        try {
+          const perm = await DeviceOrientationEvent.requestPermission();
+          if (perm !== 'granted') return;
+        } catch (e) {
+          return;
+        }
+      }
+      gyroEnabled = true;
+      baseAlpha = null;
+      btnGyro.classList.add('active');
+      window.addEventListener('deviceorientation', handleOrientation);
+    });
+
+    // Auto-enable gyro on non-iOS devices if supported
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission !== 'function') {
+      gyroEnabled = true;
+      btnGyro.classList.add('active');
+      window.addEventListener('deviceorientation', handleOrientation);
+    }
+
+    // Bottom Buttons
+    btnFeed.addEventListener('click', () => {
+      dropFoodAt((Math.random() - 0.5) * 1.1, (Math.random() - 0.5) * 1.1);
+    });
+
+    btnAddFish.addEventListener('click', () => {
+      if (fishes.length >= 18) return;
+      createFish(fishes.length);
+    });
+
+    // Resize Handler
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // Animation Loop
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const elapsed = clock.elapsedTime;
+
+      // Smoothly apply gyroscope rotation to tank
+      tankGroup.rotation.x += (targetTankEuler.x - tankGroup.rotation.x) * 0.08;
+      tankGroup.rotation.y += (targetTankEuler.y - tankGroup.rotation.y) * 0.08;
+
+      // Water surface gentle bobbing
+      waterSurface.position.y = WATER_Y + Math.sin(elapsed * 2.1) * 0.012;
+
+      // Ripples
+      for (let i = ripples.length - 1; i >= 0; i--) {
+        const r = ripples[i];
+        r.age += dt;
+        const s = 1 + r.age * 7.5;
+        r.mesh.scale.set(s, 1, s);
+        r.mesh.material.opacity = Math.max(0, 0.85 * (1 - r.age / 1.2));
+        if (r.age >= 1.2) {
+          tankGroup.remove(r.mesh);
+          ripples.splice(i, 1);
+        }
+      }
+
+      // Seaweed sway
+      for (const sw of seaweeds) {
+        sw.group.rotation.z = Math.sin(elapsed * 1.6 + sw.phase) * 0.09;
+        sw.group.rotation.x = Math.cos(elapsed * 1.3 + sw.phase) * 0.06;
+      }
+
+      // Bubbles
+      for (const b of bubbles) {
+        b.mesh.position.y += b.speed * dt;
+        b.mesh.position.x += Math.sin(elapsed * 3.0 + b.wobble) * 0.0025;
+        if (b.mesh.position.y >= WATER_Y - 0.03) {
+          resetBubble(b.mesh, false);
+        }
+      }
+
+      // Food Pellets
+      for (let i = pellets.length - 1; i >= 0; i--) {
+        const p = pellets[i];
+        p.mesh.position.y -= p.sinkSpeed * dt;
+        const maxBottom = -Math.sqrt(Math.max(0.1, TANK_RADIUS * TANK_RADIUS - (p.mesh.position.x ** 2 + p.mesh.position.z ** 2))) + 0.14;
+        if (p.mesh.position.y <= maxBottom) {
+          tankGroup.remove(p.mesh);
+          pellets.splice(i, 1);
+        }
+      }
+
+      // Fish AI & Swimming
+      for (const f of fishes) {
+        let goal = f.target;
+        let currentSpeed = f.speed;
+
+        // Priority 1: Nearest food pellet
+        if (pellets.length > 0) {
+          let nearest = null;
+          let bestDist = Infinity;
+          for (let i = 0; i < pellets.length; i++) {
+            const d = f.root.position.distanceTo(pellets[i].mesh.position);
+            if (d < bestDist) {
+              bestDist = d;
+              nearest = i;
+            }
+          }
+          if (nearest !== null) {
+            goal = pellets[nearest].mesh.position;
+            currentSpeed = f.speed * 1.65;
+            if (bestDist < 0.16) {
+              tankGroup.remove(pellets[nearest].mesh);
+              pellets.splice(nearest, 1);
+            }
+          }
+        } else if (f.attractTimer > 0 && f.attractPoint) {
+          // Priority 2: Tap curiosity
+          f.attractTimer -= dt;
+          goal = f.attractPoint;
+          currentSpeed = f.speed * 1.35;
+        } else if (f.root.position.distanceTo(f.target) < 0.25) {
+          f.target = randomPointInWater();
+        }
+
+        const desired = goal.clone().sub(f.root.position);
+        if (desired.lengthSq() > 0.0001) {
+          desired.normalize().multiplyScalar(currentSpeed);
+          f.velocity.lerp(desired, 0.045);
+        }
+
+        f.root.position.addScaledVector(f.velocity, dt);
+
+        // Keep strictly inside spherical water boundary
+        const maxR = TANK_RADIUS - 0.28;
+        if (f.root.position.length() > maxR) {
+          f.root.position.normalize().multiplyScalar(maxR);
+          f.target = randomPointInWater();
+        }
+        if (f.root.position.y > WATER_Y - 0.14) {
+          f.root.position.y = WATER_Y - 0.14;
+          f.velocity.y = -Math.abs(f.velocity.y) * 0.5;
+        }
+
+        // Face velocity direction smoothly
+        if (f.velocity.lengthSq() > 0.001) {
+          const forward = f.velocity.clone().normalize();
+          const targetQuat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), forward);
+          f.root.quaternion.slerp(targetQuat, 0.12);
+        }
+
+        // Tail wagging
+        f.swimPhase += dt * (8 + f.velocity.length() * 12);
+        f.tailPivot.rotation.y = Math.sin(f.swimPhase) * 0.42;
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    animate();
+  </script>
+</body>
+</html>
