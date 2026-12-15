@@ -1,111 +1,158 @@
 <!-- ... existing code ... -->
-            <!-- 狀態與提示膠囊 -->
-            <div class="flex items-center gap-1.5">
-                <span id="status-badge" class="interactive-panel rounded-full px-3 py-1.5 text-xs font-medium text-emerald-300 flex items-center gap-1.5">
-                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                    <span id="status-text">模擬背景</span>
-                </span>
-                <button id="btn-fullscreen" class="interactive-panel rounded-full w-9 h-9 flex items-center justify-center text-white hover:bg-white/10 transition" title="切換全螢幕模式">
-                    ⛶
-                </button>
-                <button id="btn-sound-toggle" class="interactive-panel rounded-full w-9 h-9 flex items-center justify-center text-white hover:bg-white/10 transition" title="開啟/靜音火車音效">
-                    🔇
-                </button>
-            </div>
-        </header>
-<!-- ... existing code ... -->
-            btnArSensor: document.getElementById('btn-ar-sensor'),
-            btnArText: document.getElementById('btn-ar-text'),
-            btnWhistle: document.getElementById('btn-whistle'),
-            btnCameraMode: document.getElementById('btn-camera-mode'),
-            btnCamText: document.getElementById('btn-cam-text'),
-            btnFullscreen: document.getElementById('btn-fullscreen'),
-            btnSoundToggle: document.getElementById('btn-sound-toggle'),
-            statusText: document.getElementById('status-text'),
-            toastBox: document.getElementById('toast-box')
-        };
-<!-- ... existing code ... -->
-            // 沿著十字石板街廓與外環整齊配置 36 棟歐式街屋，打造更繁華熱鬧的歐洲小鎮
-            const cottageConfigs = [
-                // 東北街區（面向東西大道、南北大道與內環街廓）
-                { x: 0.62, z: -1.48, rotY: -Math.PI / 2, w: 0.44, h: 0.38, d: 0.38, wallColor: 0xfef3c7, roofTex: terracottaRoofTex },
-                { x: 0.62, z: -2.02, rotY: -Math.PI / 2, w: 0.42, h: 0.35, d: 0.36, wallColor: 0xffedd5, roofTex: crimsonRoofTex },
-                { x: 0.62, z: -2.56, rotY: -Math.PI / 2, w: 0.40, h: 0.33, d: 0.36, wallColor: 0xe0f2fe, roofTex: navyRoofTex },
-                { x: 1.48, z: -0.62, rotY: 0, w: 0.46, h: 0.36, d: 0.38, wallColor: 0xe0f2fe, roofTex: navyRoofTex },
-                { x: 2.02, z: -0.62, rotY: 0, w: 0.44, h: 0.40, d: 0.38, wallColor: 0xfce7f3, roofTex: slateRoofTex },
-                { x: 2.56, z: -0.62, rotY: 0, w: 0.42, h: 0.35, d: 0.36, wallColor: 0xfef9c3, roofTex: amberRoofTex },
-                { x: 3.10, z: -0.62, rotY: 0, w: 0.40, h: 0.34, d: 0.36, wallColor: 0xdcfce7, roofTex: crimsonRoofTex },
-                { x: 1.48, z: -1.42, rotY: Math.PI, w: 0.44, h: 0.36, d: 0.36, wallColor: 0xdcfce7, roofTex: terracottaRoofTex, hasDormer: false },
-                { x: 2.02, z: -1.42, rotY: Math.PI, w: 0.44, h: 0.38, d: 0.36, wallColor: 0xffedd5, roofTex: crimsonRoofTex },
-                { x: 2.56, z: -1.42, rotY: Math.PI, w: 0.42, h: 0.35, d: 0.36, wallColor: 0xfef3c7, roofTex: slateRoofTex },
-                { x: 1.52, z: -2.18, rotY: 0, w: 0.42, h: 0.36, d: 0.36, wallColor: 0xfce7f3, roofTex: amberRoofTex },
+        let drivingWheels = [];
+        let connectingRods = [];
+        let smokeParticles = [];
+        let levelCrossings = []; // 儲存平交道柵欄與紅燈號誌物件
+        let realTimeClocks = []; // 儲存教堂與車站的即時時鐘指針物件
+        let clock = new THREE.Clock();
 
-                // 東南街區
-                { x: 0.62, z: 1.48, rotY: -Math.PI / 2, w: 0.46, h: 0.38, d: 0.38, wallColor: 0xfef3c7, roofTex: crimsonRoofTex },
-                { x: 0.62, z: 2.04, rotY: -Math.PI / 2, w: 0.44, h: 0.35, d: 0.38, wallColor: 0xe0f2fe, roofTex: slateRoofTex },
-                { x: 0.62, z: 2.60, rotY: -Math.PI / 2, w: 0.42, h: 0.34, d: 0.36, wallColor: 0xffedd5, roofTex: amberRoofTex },
-                { x: 0.62, z: 3.14, rotY: -Math.PI / 2, w: 0.40, h: 0.33, d: 0.34, wallColor: 0xdcfce7, roofTex: navyRoofTex },
-                { x: 1.48, z: 0.62, rotY: Math.PI, w: 0.46, h: 0.38, d: 0.38, wallColor: 0xfce7f3, roofTex: terracottaRoofTex },
-                { x: 2.02, z: 0.62, rotY: Math.PI, w: 0.44, h: 0.36, d: 0.38, wallColor: 0xfef9c3, roofTex: navyRoofTex },
-                { x: 2.56, z: 0.62, rotY: Math.PI, w: 0.42, h: 0.34, d: 0.36, wallColor: 0xdcfce7, roofTex: crimsonRoofTex },
-                { x: 3.10, z: 0.62, rotY: Math.PI, w: 0.40, h: 0.33, d: 0.36, wallColor: 0xffedd5, roofTex: slateRoofTex },
-                { x: 1.48, z: 1.48, rotY: 0, w: 0.46, h: 0.36, d: 0.38, wallColor: 0xffedd5, roofTex: slateRoofTex },
-                { x: 2.04, z: 1.48, rotY: 0, w: 0.44, h: 0.38, d: 0.36, wallColor: 0xfef3c7, roofTex: terracottaRoofTex },
-                { x: 1.48, z: 2.22, rotY: Math.PI, w: 0.44, h: 0.35, d: 0.36, wallColor: 0xe0f2fe, roofTex: crimsonRoofTex },
-
-                // 西南街區
-                { x: -0.62, z: 1.48, rotY: Math.PI / 2, w: 0.46, h: 0.38, d: 0.38, wallColor: 0xffedd5, roofTex: terracottaRoofTex },
-                { x: -0.62, z: 2.04, rotY: Math.PI / 2, w: 0.44, h: 0.35, d: 0.38, wallColor: 0xfef3c7, roofTex: navyRoofTex },
-                { x: -0.62, z: 2.60, rotY: Math.PI / 2, w: 0.42, h: 0.34, d: 0.36, wallColor: 0xe0f2fe, roofTex: crimsonRoofTex },
-                { x: -0.62, z: 3.14, rotY: Math.PI / 2, w: 0.40, h: 0.33, d: 0.34, wallColor: 0xfce7f3, roofTex: slateRoofTex },
-                { x: -1.48, z: 0.62, rotY: Math.PI, w: 0.46, h: 0.38, d: 0.38, wallColor: 0xdcfce7, roofTex: amberRoofTex },
-                { x: -2.02, z: 0.62, rotY: Math.PI, w: 0.44, h: 0.36, d: 0.38, wallColor: 0xfce7f3, roofTex: terracottaRoofTex },
-                { x: -2.56, z: 0.62, rotY: Math.PI, w: 0.42, h: 0.34, d: 0.36, wallColor: 0xfef9c3, roofTex: slateRoofTex },
-                { x: -3.10, z: 0.62, rotY: Math.PI, w: 0.40, h: 0.33, d: 0.36, wallColor: 0xe0f2fe, roofTex: crimsonRoofTex },
-                { x: -1.48, z: 1.48, rotY: 0, w: 0.44, h: 0.36, d: 0.36, wallColor: 0xfef3c7, roofTex: navyRoofTex },
-                { x: -2.04, z: 1.48, rotY: 0, w: 0.42, h: 0.35, d: 0.36, wallColor: 0xffedd5, roofTex: amberRoofTex },
-                { x: -1.48, z: 2.22, rotY: Math.PI, w: 0.42, h: 0.34, d: 0.36, wallColor: 0xdcfce7, roofTex: terracottaRoofTex },
-
-                // 西北外圍（大教堂旁街屋群）
-                { x: -2.22, z: -0.62, rotY: 0, w: 0.44, h: 0.36, d: 0.38, wallColor: 0xfef3c7, roofTex: crimsonRoofTex },
-                { x: -2.76, z: -0.62, rotY: 0, w: 0.42, h: 0.34, d: 0.36, wallColor: 0xe0f2fe, roofTex: terracottaRoofTex },
-                { x: -3.26, z: -0.62, rotY: 0, w: 0.38, h: 0.33, d: 0.34, wallColor: 0xfce7f3, roofTex: slateRoofTex }
-            ];
-            cottageConfigs.forEach(cfg => createCottage(cfg));
+        function initThreeScene() {
 <!-- ... existing code ... -->
-                    showToast('已返回懸浮微縮球體環繞視角');
-                }
+            const clockRing = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.016, 8, 20), goldMat);
+            clockRing.position.set(0, 1.14, -0.775);
+            churchGroup.add(clockRing);
+
+            const clockFace = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.115, 0.115, 0.03, 18),
+                new THREE.MeshBasicMaterial({ color: 0xffffff })
+            );
+            clockFace.rotation.x = Math.PI / 2;
+            clockFace.position.set(0, 1.14, -0.77);
+            churchGroup.add(clockFace);
+
+            // 教堂時鐘刻度與動態時針、分針、秒針（面向 -Z 方向）
+            const churchClockHands = createClockHandsGroup(0.115, -1);
+            churchClockHands.position.set(0, 1.14, -0.786);
+            churchGroup.add(churchClockHands);
+
+            // 將大教堂面向中央廣場斜角坐落於西北主街區
+            churchGroup.position.set(-1.58, 0, -1.48);
+            churchGroup.rotation.y = Math.PI * 0.25;
+            townGroup.add(churchGroup);
+<!-- ... existing code ... -->
+            // 面向月台與面向小鎮的雙面車站大鐘
+            [-0.215, 0.215].forEach(cz => {
+                const rim = new THREE.Mesh(
+                    new THREE.TorusGeometry(0.11, 0.015, 8, 20),
+                    new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.85, roughness: 0.2 })
+                );
+                rim.position.set(0, 0.90, cz);
+                stationBuilding.add(rim);
+
+                const face = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.105, 0.105, 0.02, 18),
+                    new THREE.MeshBasicMaterial({ color: 0xffffff })
+                );
+                face.rotation.x = Math.PI / 2;
+                face.position.set(0, 0.90, cz);
+                stationBuilding.add(face);
+
+                const dirSign = Math.sign(cz);
+                const stationHands = createClockHandsGroup(0.105, dirSign);
+                stationHands.position.set(0, 0.90, cz + dirSign * 0.012);
+                stationBuilding.add(stationHands);
             });
 
-            // 全螢幕模式切換（支援標準 Fullscreen API 與 Safari 前綴相容）
-            function toggleFullscreen() {
-                const docEl = document.documentElement;
-                const isFull = document.fullscreenElement || document.webkitFullscreenElement;
-                if (!isFull) {
-                    const req = docEl.requestFullscreen || docEl.webkitRequestFullscreen;
-                    if (req) {
-                        req.call(docEl).then(() => {
-                            ui.btnFullscreen.textContent = '🗗';
-                            showToast('已進入全螢幕模式');
-                        }).catch(() => {
-                            showToast('瀏覽器限制或環境不允許自動全螢幕');
-                        });
-                    }
-                } else {
-                    const exit = document.exitFullscreen || document.webkitExitFullscreen;
-                    if (exit) {
-                        exit.call(document).then(() => {
-                            ui.btnFullscreen.textContent = '⛶';
-                            showToast('已退出全螢幕模式');
-                        });
-                    }
+            // 2. 左右對稱候車翼樓（延伸車站氣勢）
+<!-- ... existing code ... -->
+            // 將弧形車站中心對準島嶼圓心，旋轉至正北方 (stationCenterAngle = 1.5 * PI)
+            stationGroup.position.set(0, 0, 0);
+            stationGroup.rotation.y = Math.PI;
+            townGroup.add(stationGroup);
+
+            // 建立精緻時鐘刻度盤與動態時針、分針、秒針的輔助函式
+            function createClockHandsGroup(radius, zDir) {
+                const clockGroup = new THREE.Group();
+                const tickMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
+                const secondMat = new THREE.MeshBasicMaterial({ color: 0xdc2626 });
+
+                // 12 小時刻度線
+                for (let h = 0; h < 12; h++) {
+                    const ang = (h / 12) * Math.PI * 2;
+                    const isQuarter = (h % 3 === 0);
+                    const tickLen = isQuarter ? radius * 0.20 : radius * 0.12;
+                    const tickW = isQuarter ? 0.008 : 0.005;
+                    const tick = new THREE.Mesh(new THREE.BoxGeometry(tickW, tickLen, 0.003), tickMat);
+                    const dist = radius * 0.80;
+                    tick.position.set(Math.sin(ang) * dist, Math.cos(ang) * dist, zDir * 0.002);
+                    tick.rotation.z = -ang;
+                    clockGroup.add(tick);
                 }
+
+                // 時針軸心
+                const hourPivot = new THREE.Group();
+                const hourHand = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.011, radius * 0.52, 0.004),
+                    tickMat
+                );
+                hourHand.position.set(0, radius * 0.22, zDir * 0.004);
+                hourPivot.add(hourHand);
+                clockGroup.add(hourPivot);
+
+                // 分針軸心
+                const minutePivot = new THREE.Group();
+                const minuteHand = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.007, radius * 0.74, 0.004),
+                    tickMat
+                );
+                minuteHand.position.set(0, radius * 0.32, zDir * 0.006);
+                minutePivot.add(minuteHand);
+                clockGroup.add(minutePivot);
+
+                // 秒針軸心
+                const secondPivot = new THREE.Group();
+                const secondHand = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.0035, radius * 0.80, 0.004),
+                    secondMat
+                );
+                secondHand.position.set(0, radius * 0.34, zDir * 0.008);
+                secondPivot.add(secondHand);
+                clockGroup.add(secondPivot);
+
+                // 中央金色軸蓋
+                const cap = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.010, 0.010, 0.010, 10),
+                    goldMat
+                );
+                cap.rotation.x = Math.PI / 2;
+                cap.position.z = zDir * 0.008;
+                clockGroup.add(cap);
+
+                realTimeClocks.push({
+                    hourPivot,
+                    minutePivot,
+                    secondPivot,
+                    zDir
+                });
+
+                return clockGroup;
             }
-            ui.btnFullscreen.addEventListener('click', toggleFullscreen);
-            document.addEventListener('fullscreenchange', () => {
-                ui.btnFullscreen.textContent = document.fullscreenElement ? '🗗' : '⛶';
-            });
 
-            // 音效開關切換
-            ui.btnSoundToggle.addEventListener('click', () => {
+            // 沿著東西向與南北向大道整齊設置暖光復古路燈（避開北方中央車站建築）
+<!-- ... existing code ... -->
+            // 4. 更新煙霧粒子與平交道動態柵欄號誌
+            updateSmokeParticles(dt);
+            updateLevelCrossings(dt, elapsedTime);
+
+            // 4.5 同步更新教堂與車站鐘樓的即時系統時間指針
+            if (realTimeClocks.length > 0) {
+                const now = new Date();
+                const sec = now.getSeconds() + now.getMilliseconds() / 1000;
+                const min = now.getMinutes() + sec / 60;
+                const hr = (now.getHours() % 12) + min / 60;
+
+                const secAng = (sec / 60) * Math.PI * 2;
+                const minAng = (min / 60) * Math.PI * 2;
+                const hrAng = (hr / 12) * Math.PI * 2;
+
+                realTimeClocks.forEach(c => {
+                    // 依據鐘面朝向 (+Z 或 -Z) 確保順時針旋轉方向正確
+                    const sign = c.zDir;
+                    c.hourPivot.rotation.z = -sign * hrAng;
+                    c.minutePivot.rotation.z = -sign * minAng;
+                    c.secondPivot.rotation.z = -sign * secAng;
+                });
+            }
+
+            // 5. 攝影機視角更新
 <!-- ... existing code ... -->
