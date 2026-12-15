@@ -1100,8 +1100,14 @@
         moveTimer: 1 + Math.random() * 3,
         kiteHeight: 1.05 + Math.random() * 0.95,
         phase: Math.random() * Math.PI * 2,
-        stuntTimer: 0
+        stuntTimer: 0,
+        kiteYaw: Math.atan2(-Math.cos(windAngle), -Math.sin(windAngle))
       };
+      kiteObj.group.position.set(
+        kx + Math.cos(windAngle) * 0.72,
+        MEADOW_Y + entity.kiteHeight,
+        kz + Math.sin(windAngle) * 0.72
+      );
 
       kiteObj.hitMesh.userData.entity = entity;
       clickableKiteMeshes.push(kiteObj.hitMesh);
@@ -1111,19 +1117,21 @@
       return entity;
     }
 
+    // 6. Wind State & Gust Button
+    let windAngle = 0.4;
+    let targetWindAngle = 0.4;
+    let baseWindSpeed = 3.2;
+    let gustBoost = 0;
+    let targetGustBoost = 0;
+
     // Spawn 5 initial kids with different kites
     for (let i = 0; i < 5; i++) {
       spawnKidAndKite(i);
     }
 
-    // 6. Wind State & Gust Button
-    let windAngle = 0.4;
-    let baseWindSpeed = 3.2;
-    let gustBoost = 0;
-
     function triggerWindGust() {
-      gustBoost = 4.5;
-      windAngle += (Math.random() - 0.5) * 0.9;
+      targetGustBoost = 4.6;
+      targetWindAngle += (Math.random() - 0.5) * 1.1;
       playWhoosh();
       hintText.textContent = '🌬️ 一陣強風吹過草地！風箏飛得更高了！';
     }
@@ -1347,8 +1355,8 @@
       }
 
       // Wind blows FROM tapped location toward center
-      windAngle = Math.atan2(-srcZ, -srcX);
-      gustBoost = 4.8;
+      targetWindAngle = Math.atan2(-srcZ, -srcX);
+      targetGustBoost = 4.8;
       playWhoosh();
 
       // Spawn a burst of wind particles on the tapped side
@@ -1475,6 +1483,7 @@
     const orbitQuat = new THREE.Quaternion();
     const camOffsetVec = new THREE.Vector3();
     const spoolWorldPos = new THREE.Vector3();
+    const desiredKitePos = new THREE.Vector3();
 
     const daySkyColor = new THREE.Color(0xeef8ff);
     const sunsetSkyColor = new THREE.Color(0xffb070);
@@ -1489,8 +1498,14 @@
       const dt = Math.min(clock.getDelta(), 0.05);
       const t = clock.elapsedTime;
 
-      // Wind simulation
-      gustBoost = Math.max(0, gustBoost - dt * 1.45);
+      // Wind simulation (smoothly ease both wind direction and gust strength)
+      targetGustBoost = Math.max(0, targetGustBoost - dt * 1.45);
+      gustBoost += (targetGustBoost - gustBoost) * (1 - Math.exp(-4.5 * dt));
+      const windAngleDiff = Math.atan2(
+        Math.sin(targetWindAngle - windAngle),
+        Math.cos(targetWindAngle - windAngle)
+      );
+      windAngle += windAngleDiff * (1 - Math.exp(-2.4 * dt));
       const currentWind = baseWindSpeed + Math.sin(t * 0.7) * 0.65 + gustBoost;
       if (Math.floor(t * 3) !== Math.floor((t - dt) * 3)) {
         badgeWind.textContent = `🌬️ 風速 ${currentWind.toFixed(1)} m/s`;
@@ -1591,8 +1606,15 @@
         }
         kiteY = Math.max(MEADOW_Y + 0.75, kiteY);
 
-        ent.kite.group.position.set(kiteX, kiteY, kiteZ);
-        ent.kite.group.rotation.y = Math.atan2(-wx, -wz) + Math.sin(t * 2 + ent.phase) * 0.18;
+        desiredKitePos.set(kiteX, kiteY, kiteZ);
+        ent.kite.group.position.lerp(desiredKitePos, 1 - Math.exp(-4.2 * dt));
+        const targetKiteYaw = Math.atan2(-wx, -wz) + Math.sin(t * 2 + ent.phase) * 0.18;
+        const yawDiff = Math.atan2(
+          Math.sin(targetKiteYaw - ent.kiteYaw),
+          Math.cos(targetKiteYaw - ent.kiteYaw)
+        );
+        ent.kiteYaw += yawDiff * (1 - Math.exp(-4.5 * dt));
+        ent.kite.group.rotation.y = ent.kiteYaw;
         ent.kite.group.rotation.x = 0.35 + Math.sin(t * 1.7 + ent.phase) * 0.1;
 
         if (ent.stuntTimer > 0) {
@@ -1625,11 +1647,14 @@
         const attr = ent.stringLine.geometry.attributes.position;
         const count = attr.count;
         const sagAmount = Math.max(0.03, 0.18 - gustBoost * 0.03);
+        const curKX = ent.kite.group.position.x;
+        const curKY = ent.kite.group.position.y;
+        const curKZ = ent.kite.group.position.z;
         for (let i = 0; i < count; i++) {
           const u = i / (count - 1);
-          const lx = THREE.MathUtils.lerp(spoolWorldPos.x, kiteX, u);
-          const ly = THREE.MathUtils.lerp(spoolWorldPos.y, kiteY, u) - Math.sin(u * Math.PI) * sagAmount;
-          const lz = THREE.MathUtils.lerp(spoolWorldPos.z, kiteZ, u);
+          const lx = THREE.MathUtils.lerp(spoolWorldPos.x, curKX, u);
+          const ly = THREE.MathUtils.lerp(spoolWorldPos.y, curKY, u) - Math.sin(u * Math.PI) * sagAmount;
+          const lz = THREE.MathUtils.lerp(spoolWorldPos.z, curKZ, u);
           attr.setXYZ(i, lx, ly, lz);
         }
         attr.needsUpdate = true;

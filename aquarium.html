@@ -201,7 +201,7 @@
  <button class="btn btn-icon-mini" id="btn-fullscreen" title="切換全螢幕與隱藏介面">⛶ 全螢幕</button>
  </div>
  </div>
- <div class="hint-pill hud-collapsible" id="hint-text">雙指捏合縮放鏡頭・單指點擊吸引魚群（各魚種泳速不同）・點上方水面餵食</div>
+ <div class="hint-pill hud-collapsible" id="hint-text">慢活療癒泳速・丁達爾水中光束與水波焦散・雙指捏合縮放・單指點擊吸引魚群</div>
  <div class="bottom-controls hud-collapsible">
  <button class="btn active" id="btn-camera">📷 AR 相機</button>
  <button class="btn" id="btn-mode">🌓 自動日夜</button>
@@ -463,23 +463,194 @@
  });
  tankGroup.add(new THREE.Points(moteGeo, moteMat));
 
- // 2. Water Surface Disc
+ // 2. Shimmering Caustic Water Surface Disc + Meniscus Ring + Volumetric Underwater Sunbeams (丁達爾光束與水波焦散)
  const WATER_Y = 2.15;
  const WATER_R = Math.sqrt(TANK_RADIUS * TANK_RADIUS - WATER_Y * WATER_Y);
  const waterGeo = new THREE.CircleGeometry(WATER_R * 0.99, 64);
  waterGeo.rotateX(-Math.PI / 2);
- const waterMat = new THREE.MeshPhysicalMaterial({
- color: 0x7be0ff,
+
+ const waterMat = new THREE.ShaderMaterial({
  transparent: true,
- opacity: 0.22,
- roughness: 0.12,
- metalness: 0.05,
+ depthWrite: false,
  side: THREE.DoubleSide,
- depthWrite: false
+ uniforms: {
+ uTime: { value: 0 },
+ uNight: { value: 0 }
+ },
+ vertexShader: `
+ varying vec2 vUv;
+ varying vec3 vWorldPos;
+ void main() {
+ vUv = uv * 2.0 - 1.0;
+ vec4 wp = modelMatrix * vec4(position, 1.0);
+ vWorldPos = wp.xyz;
+ gl_Position = projectionMatrix * viewMatrix * wp;
+ }
+ `,
+ fragmentShader: `
+ uniform float uTime;
+ uniform float uNight;
+ varying vec2 vUv;
+ varying vec3 vWorldPos;
+
+ // Procedural cellular water caustics pattern
+ float causticPattern(vec2 p, float t) {
+ vec2 i = floor(p);
+ vec2 f = fract(p);
+ float minDist = 1.0;
+ for (int y = -1; y <= 1; y++) {
+ for (int x = -1; x <= 1; x++) {
+ vec2 neighbor = vec2(float(x), float(y));
+ vec2 pt = fract(sin(vec2(dot(i + neighbor, vec2(127.1, 311.7)), dot(i + neighbor, vec2(269.5, 183.3)))) * 43758.5453);
+ pt = 0.5 + 0.45 * sin(t * 0.85 + 6.2831 * pt);
+ vec2 diff = neighbor + pt - f;
+ minDist = min(minDist, length(diff));
+ }
+ }
+ return pow(clamp(minDist, 0.0, 1.0), 2.4);
+ }
+
+ void main() {
+ float r = length(vUv);
+ if (r > 1.0) discard;
+
+ float c1 = causticPattern(vWorldPos.xz * 1.45, uTime);
+ float c2 = causticPattern(vWorldPos.xz * 2.1 + vec2(1.7, -2.3), -uTime * 0.7);
+ float caustics = clamp((c1 + c2) * 0.65, 0.0, 1.0);
+
+ vec3 dayBase = vec3(0.42, 0.86, 1.0);
+ vec3 dayHighlight = vec3(0.95, 1.0, 1.0);
+ vec3 nightBase = vec3(0.06, 0.24, 0.38);
+ vec3 nightHighlight = vec3(0.28, 0.78, 0.98);
+
+ vec3 baseCol = mix(dayBase, nightBase, uNight);
+ vec3 hiCol = mix(dayHighlight, nightHighlight, uNight);
+ vec3 col = mix(baseCol, hiCol, caustics);
+
+ // Bright meniscus rim near glass wall + soft fade in center
+ float rim = smoothstep(0.75, 0.995, r) * 0.45;
+ float alpha = mix(0.14, 0.24, uNight) + caustics * mix(0.24, 0.14, uNight) + rim;
+ gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.65));
+ }
+ `
  });
  const waterSurface = new THREE.Mesh(waterGeo, waterMat);
  waterSurface.position.y = WATER_Y;
  tankGroup.add(waterSurface);
+
+ // Volumetric Tyndall Sunbeams / God-Rays descending from water surface
+ const godRayGroup = new THREE.Group();
+ tankGroup.add(godRayGroup);
+ const godRayMat = new THREE.ShaderMaterial({
+ transparent: true,
+ depthWrite: false,
+ blending: THREE.AdditiveBlending,
+ side: THREE.DoubleSide,
+ uniforms: {
+ uTime: { value: 0 },
+ uNight: { value: 0 }
+ },
+ vertexShader: `
+ varying vec2 vUv;
+ void main() {
+ vUv = uv;
+ gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+ }
+ `,
+ fragmentShader: `
+ uniform float uTime;
+ uniform float uNight;
+ varying vec2 vUv;
+ void main() {
+ // Fade smoothly at top, bottom, and horizontal edges
+ float vertFade = smoothstep(0.0, 0.35, vUv.y) * smoothstep(1.0, 0.55, vUv.y);
+ float horizFade = sin(vUv.x * 3.14159265);
+ horizFade = pow(max(horizFade, 0.0), 1.8);
+ float shimmer = 0.72 + 0.28 * sin(uTime * 0.9 + vUv.x * 9.0);
+ vec3 dayRay = vec3(0.78, 0.96, 1.0);
+ vec3 nightRay = vec3(0.25, 0.65, 0.95);
+ vec3 col = mix(dayRay, nightRay, uNight);
+ float alpha = vertFade * horizFade * shimmer * mix(0.085, 0.032, uNight);
+ gl_FragColor = vec4(col, alpha);
+ }
+ `
+ });
+
+ const RAY_CONFIGS = [
+ { x: -0.55, z: -0.35, w: 0.95, h: 3.6, rotY: 0.25, tiltZ: -0.14 },
+ { x: 0.25, z: -0.2, w: 1.25, h: 3.8, rotY: -0.4, tiltZ: -0.11 },
+ { x: 0.75, z: 0.3, w: 0.85, h: 3.4, rotY: 0.75, tiltZ: -0.16 },
+ { x: -0.15, z: 0.55, w: 1.05, h: 3.5, rotY: 1.2, tiltZ: -0.12 }
+ ];
+ const godRays = [];
+ for (const rc of RAY_CONFIGS) {
+ const rGeo = new THREE.PlaneGeometry(rc.w, rc.h);
+ const rMesh = new THREE.Mesh(rGeo, godRayMat);
+ rMesh.position.set(rc.x, WATER_Y - rc.h * 0.48, rc.z);
+ rMesh.rotation.y = rc.rotY;
+ rMesh.rotation.z = rc.tiltZ;
+ godRayGroup.add(rMesh);
+ godRays.push({ mesh: rMesh, baseX: rc.x, phase: Math.random() * Math.PI * 2 });
+ }
+
+ // Shimmering Seabed Caustics Light Projection Overlay
+ const seabedCausticsGeo = new THREE.CircleGeometry(2.25, 48);
+ seabedCausticsGeo.rotateX(-Math.PI / 2);
+ // Bend vertices to match the gentle seabed bowl curvature
+ const scPos = seabedCausticsGeo.attributes.position;
+ for (let i = 0; i < scPos.count; i++) {
+ const sx = scPos.getX(i);
+ const sz = scPos.getZ(i);
+ scPos.setY(i, (sx * sx + sz * sz) * 0.08 + 0.018);
+ }
+ seabedCausticsGeo.computeVertexNormals();
+
+ const seabedCausticsMat = new THREE.ShaderMaterial({
+ transparent: true,
+ depthWrite: false,
+ blending: THREE.AdditiveBlending,
+ uniforms: {
+ uTime: { value: 0 },
+ uNight: { value: 0 }
+ },
+ vertexShader: `
+ varying vec2 vUv;
+ varying vec3 vLocalPos;
+ void main() {
+ vUv = uv * 2.0 - 1.0;
+ vLocalPos = position;
+ gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+ }
+ `,
+ fragmentShader: `
+ uniform float uTime;
+ uniform float uNight;
+ varying vec2 vUv;
+ varying vec3 vLocalPos;
+
+ float causticNet(vec2 p, float t) {
+ vec2 a = sin(p * 3.2 + t * 0.85 + cos(p.yx * 2.7 - t * 0.65));
+ vec2 b = cos(p * 2.6 - t * 0.75 + sin(p.yx * 3.4 + t * 0.55));
+ float net = abs(a.x + b.y);
+ return pow(clamp(1.0 - net * 0.75, 0.0, 1.0), 3.0);
+ }
+
+ void main() {
+ float r = length(vUv);
+ if (r > 1.0) discard;
+ float edgeFade = smoothstep(1.0, 0.35, r);
+ float c = causticNet(vLocalPos.xz * 1.35, uTime) * 0.65 + causticNet(vLocalPos.xz * 2.1 - 1.4, -uTime * 0.8) * 0.45;
+ vec3 dayCol = vec3(0.65, 0.95, 1.0);
+ vec3 nightCol = vec3(0.18, 0.62, 0.95);
+ vec3 col = mix(dayCol, nightCol, uNight);
+ float alpha = c * edgeFade * mix(0.26, 0.11, uNight);
+ gl_FragColor = vec4(col, alpha);
+ }
+ `
+ });
+ const seabedCaustics = new THREE.Mesh(seabedCausticsGeo, seabedCausticsMat);
+ seabedCaustics.position.y = -1.95;
+ tankGroup.add(seabedCaustics);
 
  // Ripples on water surface
  const ripples = [];
@@ -1599,7 +1770,7 @@
  bubbles.push({
  mesh: b,
  baseScale: s,
- speed: 0.42 + Math.random() * 0.45,
+ speed: 0.28 + Math.random() * 0.30,
  wobble: Math.random() * 10
  });
  }
@@ -1830,7 +2001,7 @@
  type: 'shrimp',
  ...obj,
  target: pickShrimpWaypoint(),
- speed: 0.22 + Math.random() * 0.12,
+ speed: 0.12 + Math.random() * 0.07,
  phase: Math.random() * Math.PI * 2
  });
  }
@@ -1850,7 +2021,7 @@
  type: 'crab',
  ...obj,
  target: pickSeabedPoint(1.45),
- speed: 0.16 + Math.random() * 0.08,
+ speed: 0.09 + Math.random() * 0.05,
  phase: Math.random() * Math.PI * 2,
  pauseTimer: Math.random() * 2.0
  });
@@ -2065,56 +2236,56 @@
  const jellyBellGeo = new THREE.LatheGeometry(jellyPoints, 22);
 
  const MARINE_SPECIES = [
- // Distinct cruising speed, sprint burst multiplier (when tapped/fed), and steering agility per species:
+ // Slow-living, meditative cruising speeds with gentle species-by-species differentiation:
  {
  name: '獅子魚', archetype: 'lionfish',
  body: 0x991b1b, belly: 0xfef2f2, stripe: 0xffffff, fin: 0xfca5a5, glow: 0xff5a5f,
- bodyScale: [1.5, 1.08, 0.56], baseScale: 0.58, speed: 0.32, sprintMult: 1.35, agility: 0.032 // 緩慢威武滑翔
+ bodyScale: [1.5, 1.08, 0.56], baseScale: 0.58, speed: 0.16, sprintMult: 1.25, agility: 0.022 // 慢活優雅滑翔
  },
  {
  name: '海馬', archetype: 'seahorse',
  body: 0xf59e0b, belly: 0xfef08a, stripe: 0xd97706, fin: 0xfde047, glow: 0xfacc15,
- bodyScale: [1.0, 1.0, 1.0], baseScale: 0.62, speed: 0.24, sprintMult: 1.25, agility: 0.028 // 悠哉慢速懸浮
+ bodyScale: [1.0, 1.0, 1.0], baseScale: 0.62, speed: 0.12, sprintMult: 1.2, agility: 0.02 // 悠哉漫步懸浮
  },
  {
  name: '小丑魚', schooling: true, archetype: 'clownfish',
  body: 0xff5e1a, belly: 0xffedd5, stripe: 0xffffff, fin: 0xff7b29, glow: 0xff8c42,
- bodyScale: [1.55, 0.92, 0.52], tailFan: 1.08, baseScale: 0.48, speed: 0.64, sprintMult: 1.55, agility: 0.068 // 活潑擺動中速
+ bodyScale: [1.55, 0.92, 0.52], tailFan: 1.08, baseScale: 0.48, speed: 0.32, sprintMult: 1.4, agility: 0.042 // 溫和輕快搖曳
  },
  {
  name: '藍倒吊', schooling: true, archetype: 'tang',
  body: 0x1d4ed8, belly: 0x38bdf8, stripe: 0x0f172a, fin: 0xfacc15, glow: 0x38bdf8,
- bodyScale: [1.62, 0.98, 0.46], tailFan: 1.18, baseScale: 0.5, speed: 0.88, sprintMult: 1.75, agility: 0.082 // 高速衝刺泳者
+ bodyScale: [1.62, 0.98, 0.46], tailFan: 1.18, baseScale: 0.5, speed: 0.44, sprintMult: 1.5, agility: 0.052 // 穩健中速巡航
  },
  {
  name: '神仙魚', archetype: 'angelfish',
  body: 0xe2e8f0, belly: 0xf8fafc, stripe: 0x1e293b, fin: 0xfbbf24, glow: 0x7dd3fc,
- bodyScale: [1.22, 1.25, 0.34], tailFan: 1.12, baseScale: 0.52, speed: 0.46, sprintMult: 1.4, agility: 0.042 // 優雅中慢速滑行
+ bodyScale: [1.22, 1.25, 0.34], tailFan: 1.12, baseScale: 0.52, speed: 0.22, sprintMult: 1.3, agility: 0.028 // 靜謐帆鰭滑行
  },
  {
  name: '海月水母', archetype: 'jellyfish',
  body: 0xc084fc, belly: 0xf3e8ff, stripe: 0xe879f9, fin: 0xd8b4fe, glow: 0xe879f9,
- bodyScale: [1.0, 1.0, 1.0], baseScale: 0.54, speed: 0.19, sprintMult: 1.15, agility: 0.022 // 脈動漂浮最慢
+ bodyScale: [1.0, 1.0, 1.0], baseScale: 0.54, speed: 0.10, sprintMult: 1.12, agility: 0.016 // 夢幻極慢漂流
  },
  {
  name: '箱河豚', archetype: 'puffer',
  body: 0xfacc15, belly: 0xfef9c3, stripe: 0x1e293b, fin: 0xfde047, glow: 0xfef08a,
- bodyScale: [1.18, 1.15, 0.95], tailFan: 0.85, baseScale: 0.46, speed: 0.38, sprintMult: 1.38, agility: 0.048 // 圓滾短尾小碎步
+ bodyScale: [1.18, 1.15, 0.95], tailFan: 0.85, baseScale: 0.46, speed: 0.20, sprintMult: 1.28, agility: 0.032 // 呆萌慢速小碎步
  },
  {
  name: '海金魚', schooling: true, archetype: 'standard',
  body: 0xf43f5e, belly: 0xfdba74, stripe: 0xfecdd3, fin: 0xfb7185, glow: 0xff4d94,
- bodyScale: [1.75, 0.85, 0.46], tailFan: 1.32, baseScale: 0.46, speed: 0.82, sprintMult: 1.72, agility: 0.078 // 敏捷快速群游
+ bodyScale: [1.75, 0.85, 0.46], tailFan: 1.32, baseScale: 0.46, speed: 0.40, sprintMult: 1.48, agility: 0.048 // 柔和群游
  },
  {
  name: '日光燈魚', schooling: true, archetype: 'neon',
  body: 0x0ea5e9, belly: 0xf8fafc, stripe: 0xef4444, fin: 0x38bdf8, glow: 0x2dd4bf,
- bodyScale: [1.88, 0.78, 0.44], tailFan: 1.12, baseScale: 0.42, speed: 0.98, sprintMult: 1.85, agility: 0.095 // 閃電般最快速衝刺
+ bodyScale: [1.88, 0.78, 0.44], tailFan: 1.12, baseScale: 0.42, speed: 0.48, sprintMult: 1.55, agility: 0.058 // 輕盈靈動群泳
  },
  {
  name: '角蝶魚', archetype: 'angelfish',
  body: 0xfef08a, belly: 0xffffff, stripe: 0x090d16, fin: 0xfacc15, glow: 0xfde047,
- bodyScale: [1.28, 1.2, 0.36], tailFan: 1.08, baseScale: 0.5, speed: 0.54, sprintMult: 1.48, agility: 0.05 // 輕巧滑翔
+ bodyScale: [1.28, 1.2, 0.36], tailFan: 1.08, baseScale: 0.5, speed: 0.26, sprintMult: 1.35, agility: 0.034 // 悠閒滑翔
  }
  ];
 
@@ -2960,7 +3131,15 @@
 
  innerGlassMat.color.copy(dayGlassColor).lerp(nightGlassColor, nightFactor);
  innerGlassMat.opacity = THREE.MathUtils.lerp(0.08, 0.32, nightFactor);
- waterMat.color.copy(dayWaterColor).lerp(nightWaterColor, nightFactor);
+ waterMat.uniforms.uTime.value = elapsed;
+ waterMat.uniforms.uNight.value = nightFactor;
+ godRayMat.uniforms.uTime.value = elapsed;
+ godRayMat.uniforms.uNight.value = nightFactor;
+ seabedCausticsMat.uniforms.uTime.value = elapsed;
+ seabedCausticsMat.uniforms.uNight.value = nightFactor;
+ for (const gr of godRays) {
+ gr.mesh.position.x = gr.baseX + Math.sin(elapsed * 0.45 + gr.phase) * 0.12;
+ }
  moteMat.opacity = THREE.MathUtils.lerp(0.45, 0.85, nightFactor);
  pelletMat.emissiveIntensity = nightFactor * 1.1;
 
@@ -3277,8 +3456,8 @@
  f.root.quaternion.slerp(uprightQuat, 0.14);
  }
 
- const beatMult = arch === 'puffer' ? 14 : (arch === 'lionfish' ? 6.5 : 9);
- f.swimPhase += dt * (beatMult + f.velocity.length() * 11);
+ const beatMult = arch === 'puffer' ? 10.5 : (arch === 'lionfish' ? 4.8 : 6.8);
+ f.swimPhase += dt * (beatMult + f.velocity.length() * 9.5);
  if (f.tailPivot) f.tailPivot.rotation.y = Math.sin(f.swimPhase) * (arch === 'puffer' ? 0.52 : 0.42);
  if (f.pecLPivot) f.pecLPivot.rotation.y = Math.sin(f.swimPhase * 0.85) * (arch === 'lionfish' ? 0.22 : 0.35);
  if (f.pecRPivot) f.pecRPivot.rotation.y = -Math.sin(f.swimPhase * 0.85) * (arch === 'lionfish' ? 0.22 : 0.35);
