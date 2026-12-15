@@ -28,6 +28,7 @@
       object-fit: cover;
       z-index: 0;
       display: none;
+      transition: filter 0.6s ease;
     }
     #fallback-bg {
       position: fixed;
@@ -35,6 +36,10 @@
       z-index: 0;
       background: radial-gradient(circle at 30% 25%, #2a4b6c 0%, #15283c 45%, #09131f 100%);
       overflow: hidden;
+      transition: background 0.8s ease;
+    }
+    #fallback-bg.night-bg {
+      background: radial-gradient(circle at 30% 25%, #0d1b2a 0%, #060d17 55%, #02050a 100%);
     }
     .bokeh {
       position: absolute;
@@ -70,6 +75,7 @@
       justify-content: space-between;
       align-items: center;
       margin-top: 8px;
+      gap: 8px;
     }
     .badge {
       background: rgba(15, 30, 48, 0.55);
@@ -77,11 +83,17 @@
       -webkit-backdrop-filter: blur(10px);
       border: 1px solid rgba(255, 255, 255, 0.22);
       color: #eef7ff;
-      padding: 8px 14px;
+      padding: 8px 13px;
       border-radius: 999px;
-      font-size: 13px;
-      letter-spacing: 0.5px;
+      font-size: 12.5px;
+      letter-spacing: 0.4px;
       box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+      white-space: nowrap;
+    }
+    .badge.night-badge {
+      background: rgba(8, 16, 36, 0.72);
+      border-color: rgba(100, 220, 255, 0.45);
+      box-shadow: 0 0 16px rgba(56, 189, 248, 0.28);
     }
     .hint-pill {
       align-self: center;
@@ -100,7 +112,7 @@
     .bottom-controls {
       display: flex;
       justify-content: center;
-      gap: 10px;
+      gap: 8px;
       flex-wrap: wrap;
       pointer-events: auto;
       margin-bottom: 6px;
@@ -111,14 +123,14 @@
       -webkit-backdrop-filter: blur(12px);
       border: 1px solid rgba(255, 255, 255, 0.28);
       color: #ffffff;
-      padding: 11px 16px;
+      padding: 10px 14px;
       border-radius: 999px;
-      font-size: 14px;
+      font-size: 13.5px;
       font-weight: 500;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
       box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
       transition: transform 0.12s ease, background 0.2s ease;
     }
@@ -128,6 +140,10 @@
     .btn.active {
       background: rgba(34, 150, 210, 0.65);
       border-color: rgba(140, 220, 255, 0.7);
+    }
+    .btn.night-btn {
+      background: rgba(45, 35, 110, 0.75);
+      border-color: rgba(167, 139, 250, 0.75);
     }
   </style>
 </head>
@@ -142,12 +158,13 @@
 
   <div id="hud">
     <div class="top-bar">
-      <div class="badge">🫧 AR 球型水族箱</div>
-      <div class="badge" id="status-badge">魚群：8 隻</div>
+      <div class="badge" id="mode-badge">☀️ 白天模式 (自動)</div>
+      <div class="badge" id="status-badge">魚群：10 隻</div>
     </div>
-    <div class="hint-pill" id="hint-text">點上方水面餵食 ・ 點下方吸引魚群 ・ 轉動手機環視</div>
+    <div class="hint-pill" id="hint-text">點上方水面餵食 ・ 點下方吸引魚群 ・ 環境變暗自動切換夜間螢光</div>
     <div class="bottom-controls">
       <button class="btn active" id="btn-camera">📷 AR 相機</button>
+      <button class="btn" id="btn-mode">🌓 自動日夜</button>
       <button class="btn" id="btn-gyro">🧭 體感視角</button>
       <button class="btn" id="btn-feed">🍤 撒飼料</button>
       <button class="btn" id="btn-add-fish">🐠 新增魚兒</button>
@@ -169,17 +186,108 @@
     const canvas = document.getElementById('gl-canvas');
     const videoEl = document.getElementById('camera-feed');
     const fallbackBg = document.getElementById('fallback-bg');
+    const modeBadge = document.getElementById('mode-badge');
     const statusBadge = document.getElementById('status-badge');
     const hintText = document.getElementById('hint-text');
     const btnCamera = document.getElementById('btn-camera');
+    const btnMode = document.getElementById('btn-mode');
     const btnGyro = document.getElementById('btn-gyro');
     const btnFeed = document.getElementById('btn-feed');
     const btnAddFish = document.getElementById('btn-add-fish');
 
+    // Offscreen canvas for sampling real-time camera luminance
+    const lumCanvas = document.createElement('canvas');
+    lumCanvas.width = 48;
+    lumCanvas.height = 48;
+    const lumCtx = lumCanvas.getContext('2d', { willReadFrequently: true });
+
+    // Day / Night State ('auto' | 'day' | 'night')
+    let modeOverride = 'auto';
+    let isNight = false;
+    let nightFactor = 0.0; // Smoothly interpolated 0 (day) -> 1 (night)
+    let smoothedLuma = 140; // 0 ~ 255 perceived brightness
+    let lastLumaSampleTime = 0;
+
+    function sampleCameraBrightness(now) {
+      if (now - lastLumaSampleTime < 0.25) return; // Sample 4 times/sec
+      lastLumaSampleTime = now;
+
+      if (cameraActive && videoEl.readyState >= 2 && videoEl.videoWidth > 0) {
+        lumCtx.drawImage(videoEl, 0, 0, 48, 48);
+        const data = lumCtx.getImageData(0, 0, 48, 48).data;
+        let sum = 0;
+        const pixels = data.length / 4;
+        for (let i = 0; i < data.length; i += 4) {
+          // Rec. 709 perceived luminance
+          sum += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+        }
+        const rawLuma = sum / pixels;
+        smoothedLuma += (rawLuma - smoothedLuma) * 0.35;
+      }
+
+      if (modeOverride === 'auto') {
+        // Hysteresis thresholds prevent rapid flickering near dusk lighting
+        if (!isNight && smoothedLuma < 68) {
+          setNightState(true);
+        } else if (isNight && smoothedLuma > 88) {
+          setNightState(false);
+        }
+      }
+    }
+
+    function setNightState(night) {
+      isNight = night;
+      updateModeUI();
+    }
+
+    function updateModeUI() {
+      const suffix = modeOverride === 'auto'
+        ? (cameraActive ? ` (亮度 ${Math.round(smoothedLuma)})` : ' (自動)')
+        : ' (手動)';
+
+      if (isNight) {
+        modeBadge.textContent = `🌙 夜間螢光${suffix}`;
+        modeBadge.classList.add('night-badge');
+        fallbackBg.classList.add('night-bg');
+      } else {
+        modeBadge.textContent = `☀️ 白天模式${suffix}`;
+        modeBadge.classList.remove('night-badge');
+        fallbackBg.classList.remove('night-bg');
+      }
+
+      if (modeOverride === 'auto') {
+        btnMode.textContent = '🌓 自動日夜';
+        btnMode.classList.remove('night-btn');
+      } else if (modeOverride === 'night') {
+        btnMode.textContent = '🌙 強制夜間';
+        btnMode.classList.add('night-btn');
+      } else {
+        btnMode.textContent = '☀️ 強制白天';
+        btnMode.classList.remove('night-btn');
+      }
+    }
+
+    btnMode.addEventListener('click', () => {
+      if (modeOverride === 'auto') {
+        modeOverride = 'night';
+        setNightState(true);
+      } else if (modeOverride === 'night') {
+        modeOverride = 'day';
+        setNightState(false);
+      } else {
+        modeOverride = 'auto';
+        if (cameraActive) {
+          setNightState(smoothedLuma < 75);
+        } else {
+          setNightState(false);
+        }
+      }
+      updateModeUI();
+    });
+
     // Scene & Renderer
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 100);
-    // Camera is positioned INSIDE the giant glass sphere so the sphere's edge is never visible
     const CAMERA_RADIUS = 1.65;
     camera.position.set(0, 0.15, CAMERA_RADIUS);
 
@@ -192,17 +300,17 @@
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    renderer.toneMappingExposure = 1.18;
 
-    // Lighting
-    const hemiLight = new THREE.HemisphereLight(0xdff5ff, 0x264863, 1.45);
+    // Lighting (dynamically dims at night so glowing fish stand out)
+    const hemiLight = new THREE.HemisphereLight(0xe6f8ff, 0x1e435e, 1.55);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 2.1);
-    keyLight.position.set(4, 7, 5);
+    const keyLight = new THREE.DirectionalLight(0xfffcf2, 2.2);
+    keyLight.position.set(4, 8, 5);
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0x7fd8ff, 1.15);
+    const rimLight = new THREE.DirectionalLight(0x6bd6ff, 1.25);
     rimLight.position.set(-5, -2, -4);
     scene.add(rimLight);
 
@@ -210,10 +318,9 @@
     const tankGroup = new THREE.Group();
     scene.add(tankGroup);
 
-    // Giant sphere radius (5.0) > camera distance (1.65) -> edges completely outside viewport
     const TANK_RADIUS = 5.0;
 
-    // Subtle underwater atmospheric tint & caustics dome (BackSide so we are inside the tank)
+    // 1. Subtle Underwater Atmospheric Tint Dome
     const innerGlassGeo = new THREE.SphereGeometry(TANK_RADIUS, 64, 64);
     const innerGlassMat = new THREE.MeshPhysicalMaterial({
       color: 0x9ce8ff,
@@ -227,12 +334,12 @@
     const glassSphere = new THREE.Mesh(innerGlassGeo, innerGlassMat);
     tankGroup.add(glassSphere);
 
-    // Subtle floating water dust / plankton motes for spatial depth when rotating phone
-    const moteCount = 90;
+    // Floating water dust / bioluminescent plankton motes
+    const moteCount = 110;
     const moteGeo = new THREE.BufferGeometry();
     const motePositions = new Float32Array(moteCount * 3);
     for (let i = 0; i < moteCount; i++) {
-      const r = 1.2 + Math.random() * 3.2;
+      const r = 1.1 + Math.random() * 3.3;
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.acos(2 * Math.random() - 1);
       motePositions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
@@ -241,14 +348,13 @@
     }
     moteGeo.setAttribute('position', new THREE.BufferAttribute(motePositions, 3));
     const moteMat = new THREE.PointsMaterial({
-      color: 0xcff6ff,
-      size: 0.045,
+      color: 0xd9f9ff,
+      size: 0.04,
       transparent: true,
       opacity: 0.45,
       depthWrite: false
     });
-    const motes = new THREE.Points(moteGeo, moteMat);
-    tankGroup.add(motes);
+    tankGroup.add(new THREE.Points(moteGeo, moteMat));
 
     // 2. Water Surface Disc near upper ceiling of tank
     const WATER_Y = 2.75;
@@ -286,69 +392,138 @@
       ripples.push({ mesh: ring, age: 0 });
     }
 
-    // 3. Gravel & Pebbles at bottom bowl (arranged around full 360° floor)
+    // 3. Natural River Stones & Pebbles at bottom bowl
     const gravelGroup = new THREE.Group();
     tankGroup.add(gravelGroup);
-    const pebbleColors = [0x8d99ae, 0xa8dadc, 0xe9c46a, 0x6d597a, 0x90be6d];
-    for (let i = 0; i < 68; i++) {
-      const r = 0.4 + Math.random() * 2.8;
+    const pebbleColors = [0x7d8a99, 0x94a3b8, 0xb8a99a, 0x64748b, 0x8fa399, 0xc2b29b];
+    for (let i = 0; i < 76; i++) {
+      const r = 0.35 + Math.random() * 2.9;
       const theta = Math.random() * Math.PI * 2;
       const x = Math.cos(theta) * r;
       const z = Math.sin(theta) * r;
-      const bowlY = -Math.sqrt(Math.max(0.2, TANK_RADIUS * TANK_RADIUS - r * r)) + 0.15;
-      const pSize = 0.14 + Math.random() * 0.18;
-      const pGeo = new THREE.DodecahedronGeometry(pSize, 1);
-      pGeo.scale(1.25, 0.65, 1.0);
+      const bowlY = -Math.sqrt(Math.max(0.2, TANK_RADIUS * TANK_RADIUS - r * r)) + 0.14;
+      const pSize = 0.12 + Math.random() * 0.18;
+      const pGeo = new THREE.IcosahedronGeometry(pSize, 1);
+      pGeo.scale(1.2 + Math.random() * 0.3, 0.55 + Math.random() * 0.2, 1.0);
       const pMat = new THREE.MeshStandardMaterial({
         color: pebbleColors[i % pebbleColors.length],
-        roughness: 0.75
+        roughness: 0.72,
+        metalness: 0.04
       });
       const pebble = new THREE.Mesh(pGeo, pMat);
       pebble.position.set(x, bowlY, z);
-      pebble.rotation.set(Math.random(), Math.random() * Math.PI, Math.random());
+      pebble.rotation.set(Math.random() * 0.4, Math.random() * Math.PI, Math.random() * 0.4);
       gravelGroup.add(pebble);
     }
 
-    // 4. Seaweed Blades distributed 360° around the aquarium floor
+    // 4. Lush Articulated Ribbon Kelp & Vallisneria Seaweed Clusters
     const seaweeds = [];
-    for (let s = 0; s < 24; s++) {
-      const angle = (s / 24) * Math.PI * 2 + Math.random() * 0.25;
-      const rad = 1.1 + Math.random() * 1.9;
-      const bx = Math.cos(angle) * rad;
-      const bz = Math.sin(angle) * rad;
-      const by = -Math.sqrt(TANK_RADIUS * TANK_RADIUS - rad * rad) + 0.12;
 
-      const bladeGroup = new THREE.Group();
-      bladeGroup.position.set(bx, by, bz);
-      const height = 1.3 + Math.random() * 1.5;
-      const segGeo = new THREE.ConeGeometry(0.11, height, 6, 6);
-      segGeo.translate(0, height * 0.5, 0);
-      const segMat = new THREE.MeshStandardMaterial({
-        color: s % 2 === 0 ? 0x2a9d8f : 0x52b788,
-        roughness: 0.6
+    function createRibbonBlade(height, width, baseColorHex, tipColorHex) {
+      const segsY = 14;
+      const geo = new THREE.PlaneGeometry(width, height, 2, segsY);
+      geo.translate(0, height * 0.5, 0);
+
+      const pos = geo.attributes.position;
+      const colors = new Float32Array(pos.count * 3);
+      const cBase = new THREE.Color(baseColorHex);
+      const cTip = new THREE.Color(tipColorHex);
+      const cTemp = new THREE.Color();
+
+      for (let i = 0; i < pos.count; i++) {
+        const y = pos.getY(i);
+        const x = pos.getX(i);
+        const t = THREE.MathUtils.clamp(y / height, 0, 1);
+
+        const taper = Math.sin(Math.pow(t, 0.65) * Math.PI * 0.88) * 1.15 + (1 - t) * 0.25;
+        const ruffle = Math.sin(t * Math.PI * 5.0) * 0.025 * Math.sign(x);
+        const newX = x * taper + ruffle;
+        const zCurve = Math.sin(t * Math.PI * 2.2) * 0.045;
+
+        pos.setX(i, newX);
+        pos.setZ(i, zCurve);
+
+        cTemp.copy(cBase).lerp(cTip, Math.pow(t, 0.85));
+        colors[i * 3] = cTemp.r;
+        colors[i * 3 + 1] = cTemp.g;
+        colors[i * 3 + 2] = cTemp.b;
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      geo.computeVertexNormals();
+
+      const mat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.48,
+        metalness: 0.04,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.92
       });
-      const blade = new THREE.Mesh(segGeo, segMat);
-      bladeGroup.add(blade);
-      tankGroup.add(bladeGroup);
-      seaweeds.push({ group: bladeGroup, phase: Math.random() * Math.PI * 2 });
+
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.userData.restPos = new Float32Array(pos.array);
+      mesh.userData.height = height;
+      return mesh;
+    }
+
+    const PLANT_PALETTES = [
+      { base: 0x134e4a, tip: 0x5eead4 },
+      { base: 0x166534, tip: 0x86efac },
+      { base: 0x1e5631, tip: 0xa7f3d0 },
+      { base: 0x2d6a4f, tip: 0x95d5b2 }
+    ];
+
+    for (let c = 0; c < 16; c++) {
+      const clusterAngle = (c / 16) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+      const clusterRad = 1.05 + Math.random() * 2.05;
+      const cx = Math.cos(clusterAngle) * clusterRad;
+      const cz = Math.sin(clusterAngle) * clusterRad;
+      const cy = -Math.sqrt(TANK_RADIUS * TANK_RADIUS - clusterRad * clusterRad) + 0.1;
+
+      const pal = PLANT_PALETTES[c % PLANT_PALETTES.length];
+      const bladesInCluster = 4 + Math.floor(Math.random() * 4);
+
+      for (let b = 0; b < bladesInCluster; b++) {
+        const height = 1.15 + Math.random() * 1.65;
+        const width = 0.11 + Math.random() * 0.07;
+        const blade = createRibbonBlade(height, width, pal.base, pal.tip);
+
+        const offsetAng = (b / bladesInCluster) * Math.PI * 2 + Math.random() * 0.5;
+        const offsetDist = Math.random() * 0.14;
+        blade.position.set(
+          cx + Math.cos(offsetAng) * offsetDist,
+          cy,
+          cz + Math.sin(offsetAng) * offsetDist
+        );
+        blade.rotation.y = offsetAng + Math.random() * 0.8;
+        blade.rotation.z = (Math.random() - 0.5) * 0.22;
+
+        tankGroup.add(blade);
+        seaweeds.push({
+          mesh: blade,
+          phase: c * 0.7 + b * 0.55 + Math.random() * 1.2,
+          freq: 1.4 + Math.random() * 0.6,
+          amp: 0.12 + Math.random() * 0.09
+        });
+      }
     }
 
     // 5. Rising Bubbles
     const bubbles = [];
-    const bubbleGeo = new THREE.SphereGeometry(0.045, 10, 10);
+    const bubbleGeo = new THREE.SphereGeometry(0.04, 10, 10);
     const bubbleMat = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
       transparent: true,
       opacity: 0.55,
-      roughness: 0.1
+      roughness: 0.08
     });
-    for (let i = 0; i < 36; i++) {
+    for (let i = 0; i < 38; i++) {
       const b = new THREE.Mesh(bubbleGeo, bubbleMat);
-      const s = 0.5 + Math.random() * 1.1;
+      const s = 0.45 + Math.random() * 1.05;
       b.scale.setScalar(s);
       resetBubble(b, true);
       tankGroup.add(b);
-      bubbles.push({ mesh: b, speed: 0.55 + Math.random() * 0.5, wobble: Math.random() * 10 });
+      bubbles.push({ mesh: b, speed: 0.52 + Math.random() * 0.48, wobble: Math.random() * 10 });
     }
 
     function resetBubble(mesh, randomY = false) {
@@ -360,69 +535,195 @@
       mesh.position.y = randomY ? (minY + Math.random() * (WATER_Y - minY)) : minY;
     }
 
-    // 6. Procedural Tropical Fish (360° swimming around viewer)
-    const FISH_PALETTES = [
-      { body: 0xff6b35, stripe: 0xffffff, fin: 0xff9f1c }, // Clownfish
-      { body: 0x1d4ed8, stripe: 0xfacc15, fin: 0x38bdf8 }, // Blue Tang
-      { body: 0xf43f5e, stripe: 0xfda4af, fin: 0xfb7185 }, // Coral Pink
-      { body: 0xf59e0b, stripe: 0xfef08a, fin: 0xfbbf24 }, // Goldfish
-      { body: 0x10b981, stripe: 0xa7f3d0, fin: 0x34d399 }  // Emerald Neon
+    // Soft radial glow sprite texture for bioluminescent night aura
+    function createGlowTexture() {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const ctx = c.getContext('2d');
+      const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+      grad.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+      grad.addColorStop(0.32, 'rgba(255, 255, 255, 0.42)');
+      grad.addColorStop(0.7, 'rgba(255, 255, 255, 0.1)');
+      grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 128, 128);
+      return new THREE.CanvasTexture(c);
+    }
+    const glowTexture = createGlowTexture();
+
+    // 6. Detailed Lathe-Sculpted Tropical Fish with Bioluminescent Night Glow
+    const FISH_SPECIES = [
+      // Clownfish -> Warm amber-coral bioluminescence
+      { body: 0xff5e1a, belly: 0xff9e5e, stripe: 0xffffff, fin: 0xff7b29, glow: 0xff8c42, bodyScale: [1.55, 0.92, 0.52], tailFan: 1.05 },
+      // Blue Tang -> Electric cyan-cobalt glow
+      { body: 0x1d4ed8, belly: 0x38bdf8, stripe: 0x0f172a, fin: 0xfacc15, glow: 0x38bdf8, bodyScale: [1.62, 0.96, 0.48], tailFan: 1.15 },
+      // Coral Anthias -> Neon magenta-pink glow
+      { body: 0xf43f5e, belly: 0xfdba74, stripe: 0xfecdd3, fin: 0xfb7185, glow: 0xff4d94, bodyScale: [1.75, 0.85, 0.46], tailFan: 1.3 },
+      // Sunrise Goldfish -> Golden-lemon luminescence
+      { body: 0xf59e0b, belly: 0xfef3c7, stripe: 0xffffff, fin: 0xfbbf24, glow: 0xfde047, bodyScale: [1.5, 0.95, 0.52], tailFan: 1.38 },
+      // Neon Tetra -> Bioluminescent emerald-aqua glow
+      { body: 0x059669, belly: 0xa7f3d0, stripe: 0x38bdf8, fin: 0x34d399, glow: 0x2dd4bf, bodyScale: [1.85, 0.78, 0.44], tailFan: 1.1 }
     ];
 
+    const lathePoints = [];
+    const latheSteps = 18;
+    for (let i = 0; i <= latheSteps; i++) {
+      const t = i / latheSteps;
+      const x = (t - 0.48) * 0.36;
+      const radius = Math.sin(Math.pow(t, 0.72) * Math.PI) * 0.105 * (0.45 + 0.65 * Math.sin(t * Math.PI * 0.85));
+      lathePoints.push(new THREE.Vector2(Math.max(0.002, radius), x));
+    }
+    const baseFishTorsoGeo = new THREE.LatheGeometry(lathePoints, 20);
+    baseFishTorsoGeo.rotateZ(-Math.PI / 2);
+
+    const tailShape = new THREE.Shape();
+    tailShape.moveTo(0, 0);
+    tailShape.quadraticCurveTo(-0.08, 0.09, -0.17, 0.11);
+    tailShape.quadraticCurveTo(-0.12, 0.02, -0.11, 0);
+    tailShape.quadraticCurveTo(-0.12, -0.02, -0.17, -0.11);
+    tailShape.quadraticCurveTo(-0.08, -0.09, 0, 0);
+    const caudalFinGeo = new THREE.ShapeGeometry(tailShape, 12);
+
+    const dorsalShape = new THREE.Shape();
+    dorsalShape.moveTo(-0.05, 0);
+    dorsalShape.quadraticCurveTo(0.01, 0.085, -0.09, 0.095);
+    dorsalShape.quadraticCurveTo(-0.08, 0.03, -0.09, 0);
+    const dorsalFinGeo = new THREE.ShapeGeometry(dorsalShape, 10);
+
+    const pecShape = new THREE.Shape();
+    pecShape.moveTo(0, 0);
+    pecShape.quadraticCurveTo(-0.05, 0.045, -0.095, 0.025);
+    pecShape.quadraticCurveTo(-0.06, -0.025, 0, 0);
+    const pecFinGeo = new THREE.ShapeGeometry(pecShape, 8);
+
     const fishes = [];
-    function createFish(paletteIdx) {
-      const pal = FISH_PALETTES[paletteIdx % FISH_PALETTES.length];
+    function createFish(speciesIdx) {
+      const sp = FISH_SPECIES[speciesIdx % FISH_SPECIES.length];
       const fishRoot = new THREE.Group();
 
-      const bodyGeo = new THREE.SphereGeometry(0.18, 18, 14);
-      bodyGeo.scale(1.65, 0.95, 0.52);
-      const bodyMat = new THREE.MeshStandardMaterial({
-        color: pal.body,
-        roughness: 0.35,
-        metalness: 0.08
+      // 1. Streamlined Torso with Vertex Color Belly Shading & Night Emissive Glow
+      const torsoGeo = baseFishTorsoGeo.clone();
+      torsoGeo.scale(sp.bodyScale[0] * 0.65, sp.bodyScale[1], sp.bodyScale[2]);
+      const tPos = torsoGeo.attributes.position;
+      const tColors = new Float32Array(tPos.count * 3);
+      const cTop = new THREE.Color(sp.body);
+      const cBelly = new THREE.Color(sp.belly);
+      const cStripe = new THREE.Color(sp.stripe);
+      const cOut = new THREE.Color();
+
+      for (let i = 0; i < tPos.count; i++) {
+        const vx = tPos.getX(i);
+        const vy = tPos.getY(i);
+        const vMix = THREE.MathUtils.clamp((vy + 0.08) / 0.16, 0, 1);
+        cOut.copy(cBelly).lerp(cTop, vMix);
+
+        if ((vx > -0.015 && vx < 0.025) || (vx > 0.075 && vx < 0.095)) {
+          cOut.lerp(cStripe, 0.88);
+        }
+        tColors[i * 3] = cOut.r;
+        tColors[i * 3 + 1] = cOut.g;
+        tColors[i * 3 + 2] = cOut.b;
+      }
+      torsoGeo.setAttribute('color', new THREE.BufferAttribute(tColors, 3));
+      torsoGeo.computeVertexNormals();
+
+      const torsoMat = new THREE.MeshPhysicalMaterial({
+        vertexColors: true,
+        roughness: 0.26,
+        metalness: 0.06,
+        clearcoat: 0.65,
+        clearcoatRoughness: 0.18,
+        emissive: new THREE.Color(sp.glow),
+        emissiveIntensity: 0.0
       });
-      const body = new THREE.Mesh(bodyGeo, bodyMat);
-      fishRoot.add(body);
+      const torso = new THREE.Mesh(torsoGeo, torsoMat);
+      fishRoot.add(torso);
 
-      const stripeGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.075, 16);
-      stripeGeo.rotateZ(Math.PI / 2);
-      stripeGeo.scale(1.0, 0.98, 0.55);
-      const stripeMat = new THREE.MeshStandardMaterial({ color: pal.stripe, roughness: 0.4 });
-      const stripe = new THREE.Mesh(stripeGeo, stripeMat);
-      stripe.position.x = 0.03;
-      fishRoot.add(stripe);
+      // 2. Expressive Glossy Eyes
+      const scleraGeo = new THREE.SphereGeometry(0.021, 10, 10);
+      const scleraMat = new THREE.MeshStandardMaterial({
+        color: 0xf8fafc,
+        roughness: 0.2,
+        emissive: new THREE.Color(0xffffff),
+        emissiveIntensity: 0.0
+      });
+      const pupilGeo = new THREE.SphereGeometry(0.013, 8, 8);
+      const pupilMat = new THREE.MeshBasicMaterial({ color: 0x090d16 });
 
-      const eyeGeo = new THREE.SphereGeometry(0.03, 8, 8);
-      const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
-      const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
-      eyeL.position.set(0.19, 0.04, 0.072);
-      const eyeR = eyeL.clone();
-      eyeR.position.z = -0.072;
+      const eyeX = 0.115 * sp.bodyScale[0] * 0.65;
+      const eyeY = 0.024 * sp.bodyScale[1];
+      const eyeZ = 0.072 * sp.bodyScale[2];
+
+      const eyeL = new THREE.Group();
+      const sL = new THREE.Mesh(scleraGeo, scleraMat);
+      const pL = new THREE.Mesh(pupilGeo, pupilMat);
+      pL.position.set(0.006, 0.002, 0.011);
+      eyeL.add(sL, pL);
+      eyeL.position.set(eyeX, eyeY, eyeZ);
+
+      const eyeR = new THREE.Group();
+      const sR = new THREE.Mesh(scleraGeo, scleraMat);
+      const pR = new THREE.Mesh(pupilGeo, pupilMat);
+      pR.position.set(0.006, 0.002, -0.011);
+      eyeR.add(sR, pR);
+      eyeR.position.set(eyeX, eyeY, -eyeZ);
       fishRoot.add(eyeL, eyeR);
 
-      const tailPivot = new THREE.Group();
-      tailPivot.position.set(-0.26, 0, 0);
-      const tailGeo = new THREE.ConeGeometry(0.15, 0.25, 4);
-      tailGeo.rotateZ(Math.PI / 2);
-      tailGeo.scale(1.0, 1.15, 0.22);
-      const tailMat = new THREE.MeshStandardMaterial({
-        color: pal.fin,
-        roughness: 0.45,
-        side: THREE.DoubleSide
+      // 3. Translucent Delicate Fins (also glow brightly at night)
+      const finMat = new THREE.MeshPhysicalMaterial({
+        color: sp.fin,
+        roughness: 0.35,
+        transparent: true,
+        opacity: 0.78,
+        side: THREE.DoubleSide,
+        emissive: new THREE.Color(sp.glow),
+        emissiveIntensity: 0.0
       });
-      const tail = new THREE.Mesh(tailGeo, tailMat);
-      tail.position.x = -0.1;
-      tailPivot.add(tail);
+
+      const tailPivot = new THREE.Group();
+      tailPivot.position.set(-0.155 * sp.bodyScale[0] * 0.65, 0, 0);
+      const tailMesh = new THREE.Mesh(caudalFinGeo, finMat);
+      tailMesh.scale.set(sp.tailFan, sp.tailFan, 1);
+      tailPivot.add(tailMesh);
       fishRoot.add(tailPivot);
 
-      const dorsalGeo = new THREE.ConeGeometry(0.08, 0.15, 4);
-      dorsalGeo.scale(1.4, 1.0, 0.25);
-      const dorsal = new THREE.Mesh(dorsalGeo, tailMat);
-      dorsal.position.set(-0.03, 0.18, 0);
-      dorsal.rotation.z = 0.35;
+      const dorsal = new THREE.Mesh(dorsalFinGeo, finMat);
+      dorsal.position.set(0.01, 0.072 * sp.bodyScale[1], 0);
       fishRoot.add(dorsal);
 
-      const scale = 0.8 + Math.random() * 0.45;
+      const ventral = new THREE.Mesh(dorsalFinGeo, finMat);
+      ventral.scale.set(0.75, -0.7, 1);
+      ventral.position.set(-0.02, -0.068 * sp.bodyScale[1], 0);
+      fishRoot.add(ventral);
+
+      const pecLPivot = new THREE.Group();
+      pecLPivot.position.set(0.035, -0.015, 0.088 * sp.bodyScale[2]);
+      const pecL = new THREE.Mesh(pecFinGeo, finMat);
+      pecL.rotation.y = -0.45;
+      pecLPivot.add(pecL);
+
+      const pecRPivot = new THREE.Group();
+      pecRPivot.position.set(0.035, -0.015, -0.088 * sp.bodyScale[2]);
+      const pecR = new THREE.Mesh(pecFinGeo, finMat);
+      pecR.rotation.y = 0.45;
+      pecRPivot.add(pecR);
+      fishRoot.add(pecLPivot, pecRPivot);
+
+      // 4. Bioluminescent Halo Aura Sprite (visible in Night Mode)
+      const auraMat = new THREE.SpriteMaterial({
+        map: glowTexture,
+        color: new THREE.Color(sp.glow),
+        transparent: true,
+        opacity: 0.0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const auraSprite = new THREE.Sprite(auraMat);
+      auraSprite.scale.set(0.68, 0.44, 1);
+      fishRoot.add(auraSprite);
+
+      const scale = 0.42 + Math.random() * 0.22;
       fishRoot.scale.setScalar(scale);
 
       const pos = randomPointInWater();
@@ -431,11 +732,19 @@
 
       const fishData = {
         root: fishRoot,
+        torsoMat,
+        finMat,
+        scleraMat,
+        auraSprite,
+        auraMat,
         tailPivot,
-        velocity: new THREE.Vector3((Math.random() - 0.5) * 0.9, (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.9),
+        pecLPivot,
+        pecRPivot,
+        velocity: new THREE.Vector3((Math.random() - 0.5) * 0.85, (Math.random() - 0.5) * 0.25, (Math.random() - 0.5) * 0.85),
         target: randomPointInWater(),
-        speed: 0.75 + Math.random() * 0.45,
+        speed: 0.68 + Math.random() * 0.42,
         swimPhase: Math.random() * Math.PI * 2,
+        glowPhase: Math.random() * Math.PI * 2,
         attractPoint: null,
         attractTimer: 0
       };
@@ -446,7 +755,7 @@
     function randomPointInWater() {
       for (let tries = 0; tries < 25; tries++) {
         const angle = Math.random() * Math.PI * 2;
-        const rad = 1.3 + Math.random() * 2.8;
+        const rad = 1.25 + Math.random() * 2.85;
         const x = Math.cos(angle) * rad;
         const z = Math.sin(angle) * rad;
         const y = -2.2 + Math.random() * (WATER_Y - 0.5 + 2.2);
@@ -458,12 +767,17 @@
       return new THREE.Vector3(0, 0, -2.5);
     }
 
-    for (let i = 0; i < 8; i++) createFish(i);
+    for (let i = 0; i < 10; i++) createFish(i);
 
     // 7. Food Pellets
     const pellets = [];
-    const pelletGeo = new THREE.SphereGeometry(0.055, 8, 8);
-    const pelletMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.6 });
+    const pelletGeo = new THREE.SphereGeometry(0.032, 8, 8);
+    const pelletMat = new THREE.MeshStandardMaterial({
+      color: 0xd97706,
+      roughness: 0.6,
+      emissive: 0xfbbf24,
+      emissiveIntensity: 0.0
+    });
 
     function dropFoodAt(x, z) {
       const clampedR = Math.min(Math.hypot(x, z), WATER_R * 0.85);
@@ -472,7 +786,7 @@
       const sz = Math.sin(ang) * clampedR;
 
       spawnRipple(sx, sz);
-      for (let i = 0; i < 5; i++) {
+      for (let i = 0; i < 6; i++) {
         const m = new THREE.Mesh(pelletGeo, pelletMat);
         m.position.set(
           sx + (Math.random() - 0.5) * 0.35,
@@ -480,7 +794,7 @@
           sz + (Math.random() - 0.5) * 0.35
         );
         tankGroup.add(m);
-        pellets.push({ mesh: m, sinkSpeed: 0.24 + Math.random() * 0.14 });
+        pellets.push({ mesh: m, sinkSpeed: 0.22 + Math.random() * 0.12 });
       }
     }
 
@@ -510,22 +824,19 @@
     canvas.addEventListener('pointerup', (e) => {
       isDragging = false;
       const dist = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
-      if (dist > 10) return; // Dragged, not tapped
+      if (dist > 10) return;
 
-      // Project tap along current view direction into the tank
       const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-      const spawnCenter = camera.position.clone().addScaledVector(forward, 2.8);
+      const spawnCenter = camera.position.clone().addScaledVector(forward, 2.7);
 
       if (e.clientY < window.innerHeight * 0.45) {
-        // Upper screen tap -> drop food ahead of viewer
         dropFoodAt(spawnCenter.x, spawnCenter.z);
       } else {
-        // Lower screen tap -> attract fish to swim right in front of viewer
         const targetPt = spawnCenter.clone();
         targetPt.y = THREE.MathUtils.clamp(targetPt.y, -2.2, WATER_Y - 0.4);
         fishes.forEach((f) => {
           f.attractPoint = targetPt.clone().add(
-            new THREE.Vector3((Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.8)
+            new THREE.Vector3((Math.random() - 0.5) * 0.65, (Math.random() - 0.5) * 0.45, (Math.random() - 0.5) * 0.65)
           );
           f.attractTimer = 4.0;
         });
@@ -553,6 +864,7 @@
         cameraActive = true;
         btnCamera.classList.add('active');
         btnCamera.textContent = '📷 AR 相機中';
+        updateModeUI();
       } catch (err) {
         disableCamera();
       }
@@ -568,6 +880,7 @@
       cameraActive = false;
       btnCamera.classList.remove('active');
       btnCamera.textContent = '🌌 散景背景';
+      updateModeUI();
     }
 
     btnCamera.addEventListener('click', () => {
@@ -584,7 +897,6 @@
     const deviceEuler = new THREE.Euler();
     const deviceQuat = new THREE.Quaternion();
     const screenTransform = new THREE.Quaternion();
-    // Align device sensor frame (portrait upright) to Three.js camera (-Z forward, +Y up)
     const worldFix = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
 
     function handleOrientation(event) {
@@ -596,9 +908,9 @@
         baseAlpha = event.alpha;
       }
 
-      const alpha = THREE.MathUtils.degToRad(event.alpha - baseAlpha); // Z
-      const beta = THREE.MathUtils.degToRad(event.beta);              // X'
-      const gamma = THREE.MathUtils.degToRad(event.gamma);            // Y''
+      const alpha = THREE.MathUtils.degToRad(event.alpha - baseAlpha);
+      const beta = THREE.MathUtils.degToRad(event.beta);
+      const gamma = THREE.MathUtils.degToRad(event.gamma);
 
       const orientAngle = (window.screen && window.screen.orientation)
         ? THREE.MathUtils.degToRad(window.screen.orientation.angle || 0)
@@ -653,7 +965,6 @@
       }
     });
 
-    // Auto-start gyro on Android / non-iOS browsers
     if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission !== 'function') {
       requestGyro();
     }
@@ -666,7 +977,7 @@
     });
 
     btnAddFish.addEventListener('click', () => {
-      if (fishes.length >= 24) return;
+      if (fishes.length >= 30) return;
       createFish(fishes.length);
     });
 
@@ -682,11 +993,35 @@
     const manualEuler = new THREE.Euler(0, 0, 0, 'YXZ');
     const manualQuat = new THREE.Quaternion();
     const finalCamQuat = new THREE.Quaternion();
+    const dayGlassColor = new THREE.Color(0x9ce8ff);
+    const nightGlassColor = new THREE.Color(0x0b1d3a);
+    const dayWaterColor = new THREE.Color(0x7be0ff);
+    const nightWaterColor = new THREE.Color(0x164e63);
 
     function animate() {
       requestAnimationFrame(animate);
       const dt = Math.min(clock.getDelta(), 0.05);
       const elapsed = clock.elapsedTime;
+
+      // Sample real-time camera brightness & smoothly transition Day <-> Night lighting
+      sampleCameraBrightness(elapsed);
+      if (modeOverride === 'auto' && cameraActive && Math.floor(elapsed * 2) !== Math.floor((elapsed - dt) * 2)) {
+        updateModeUI();
+      }
+
+      const targetNight = isNight ? 1.0 : 0.0;
+      nightFactor += (targetNight - nightFactor) * 0.06;
+
+      // Adjust scene lighting & water atmosphere for Day vs Night
+      hemiLight.intensity = THREE.MathUtils.lerp(1.55, 0.28, nightFactor);
+      keyLight.intensity = THREE.MathUtils.lerp(2.2, 0.22, nightFactor);
+      rimLight.intensity = THREE.MathUtils.lerp(1.25, 0.35, nightFactor);
+
+      innerGlassMat.color.copy(dayGlassColor).lerp(nightGlassColor, nightFactor);
+      innerGlassMat.opacity = THREE.MathUtils.lerp(0.08, 0.32, nightFactor);
+      waterMat.color.copy(dayWaterColor).lerp(nightWaterColor, nightFactor);
+      moteMat.opacity = THREE.MathUtils.lerp(0.45, 0.85, nightFactor);
+      pelletMat.emissiveIntensity = nightFactor * 1.1;
 
       // Update Camera Orientation & Orbit Position inside the giant sphere
       manualEuler.set(manualPitch, manualYaw, 0, 'YXZ');
@@ -700,7 +1035,6 @@
 
       camera.quaternion.slerp(finalCamQuat, 0.18);
 
-      // Move camera along an inner spherical shell so turning the phone looks around the tank from different angles
       const viewBack = new THREE.Vector3(0, 0, 1).applyQuaternion(camera.quaternion);
       camera.position.copy(viewBack.multiplyScalar(CAMERA_RADIUS));
       camera.position.y += 0.15;
@@ -721,10 +1055,22 @@
         }
       }
 
-      // Seaweed sway
+      // Fluid Traveling-Wave Deformation for Ribbon Seaweed Blades
       for (const sw of seaweeds) {
-        sw.group.rotation.z = Math.sin(elapsed * 1.6 + sw.phase) * 0.09;
-        sw.group.rotation.x = Math.cos(elapsed * 1.3 + sw.phase) * 0.06;
+        const pos = sw.mesh.geometry.attributes.position;
+        const rest = sw.mesh.userData.restPos;
+        const h = sw.mesh.userData.height;
+        for (let i = 0; i < pos.count; i++) {
+          const idx = i * 3;
+          const ry = rest[idx + 1];
+          const t = ry / h;
+          const bend = t * t;
+          const waveX = Math.sin(elapsed * sw.freq - t * 3.8 + sw.phase) * sw.amp * bend;
+          const waveZ = Math.cos(elapsed * (sw.freq * 0.82) - t * 3.2 + sw.phase) * (sw.amp * 0.7) * bend;
+          pos.array[idx] = rest[idx] + waveX;
+          pos.array[idx + 2] = rest[idx + 2] + waveZ;
+        }
+        pos.needsUpdate = true;
       }
 
       // Bubbles
@@ -748,10 +1094,19 @@
         }
       }
 
-      // Fish AI & Swimming
+      // Fish AI, Swimming & Night Bioluminescence
       for (const f of fishes) {
         let goal = f.target;
         let currentSpeed = f.speed;
+
+        // Gentle breathing pulse for glowing fish at night
+        const pulse = 0.85 + 0.2 * Math.sin(elapsed * 2.6 + f.glowPhase);
+        f.torsoMat.emissiveIntensity = nightFactor * 1.15 * pulse;
+        f.finMat.emissiveIntensity = nightFactor * 1.45 * pulse;
+        f.scleraMat.emissiveIntensity = nightFactor * 0.35;
+        f.auraMat.opacity = nightFactor * 0.62 * pulse;
+        const auraPulseScale = 0.65 + 0.08 * Math.sin(elapsed * 2.6 + f.glowPhase);
+        f.auraSprite.scale.set(auraPulseScale, auraPulseScale * 0.65, 1);
 
         if (pellets.length > 0) {
           let nearest = null;
@@ -766,7 +1121,7 @@
           if (nearest !== null) {
             goal = pellets[nearest].mesh.position;
             currentSpeed = f.speed * 1.65;
-            if (bestDist < 0.25) {
+            if (bestDist < 0.22) {
               tankGroup.remove(pellets[nearest].mesh);
               pellets.splice(nearest, 1);
             }
@@ -787,7 +1142,6 @@
 
         f.root.position.addScaledVector(f.velocity, dt);
 
-        // Keep inside giant spherical water volume
         const maxR = TANK_RADIUS - 0.65;
         if (f.root.position.length() > maxR) {
           f.root.position.normalize().multiplyScalar(maxR);
@@ -798,16 +1152,16 @@
           f.velocity.y = -Math.abs(f.velocity.y) * 0.5;
         }
 
-        // Face velocity direction smoothly
         if (f.velocity.lengthSq() > 0.001) {
           const forward = f.velocity.clone().normalize();
           const targetQuat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), forward);
           f.root.quaternion.slerp(targetQuat, 0.12);
         }
 
-        // Tail wagging
-        f.swimPhase += dt * (8 + f.velocity.length() * 10);
-        f.tailPivot.rotation.y = Math.sin(f.swimPhase) * 0.42;
+        f.swimPhase += dt * (9 + f.velocity.length() * 11);
+        f.tailPivot.rotation.y = Math.sin(f.swimPhase) * 0.44;
+        f.pecLPivot.rotation.y = Math.sin(f.swimPhase * 0.85) * 0.35;
+        f.pecRPivot.rotation.y = -Math.sin(f.swimPhase * 0.85) * 0.35;
       }
 
       renderer.render(scene, camera);
