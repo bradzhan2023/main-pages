@@ -1,158 +1,2682 @@
-<!-- ... existing code ... -->
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Brad/App/Game/Train - AR 蒸汽火車微縮世界</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Three.js 與 OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <!-- 引入 Google Fonts 字體 -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #1a1816;
+        }
+
+        /* AR 相機背景視訊層 */
+        #ar-video {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            object-fit: cover;
+            z-index: 1;
+            display: none;
+        }
+
+        /* 無相機時的優雅預設桌面/室內散景背景 */
+        #fallback-bg {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 0;
+            background: 
+                radial-gradient(circle at 25% 25%, rgba(255, 224, 178, 0.28) 0%, transparent 45%),
+                radial-gradient(circle at 80% 70%, rgba(165, 214, 167, 0.22) 0%, transparent 50%),
+                radial-gradient(circle at 50% 85%, rgba(121, 85, 72, 0.45) 0%, transparent 60%),
+                linear-gradient(160deg, #2d2620 0%, #1c1917 55%, #12100e 100%);
+            transition: opacity 0.6s ease;
+        }
+
+        /* 模擬散景光斑 */
+        .bokeh-circle {
+            position: absolute;
+            border-radius: 50%;
+            filter: blur(24px);
+            opacity: 0.35;
+            pointer-events: none;
+            animation: floatBokeh 14s infinite ease-in-out alternate;
+        }
+        @keyframes floatBokeh {
+            0% { transform: translate(0, 0) scale(1); }
+            100% { transform: translate(18px, -22px) scale(1.12); }
+        }
+
+        /* Three.js 透明畫布層 */
+        #canvas-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 2;
+            touch-action: none;
+        }
+
+        /* UI 覆蓋層 */
+        #ui-layer {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 10;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: env(safe-area-inset-top, 14px) 16px env(safe-area-inset-bottom, 18px) 16px;
+        }
+
+        .interactive-panel {
+            pointer-events: auto;
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            background: rgba(24, 24, 27, 0.68);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.38);
+        }
+
+        /* 自訂速度滑桿 */
+        input[type=range].train-slider {
+            -webkit-appearance: none;
+            width: 100%;
+            background: transparent;
+        }
+        input[type=range].train-slider::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 8px;
+            cursor: pointer;
+            background: linear-gradient(90deg, #f59e0b 0%, #52525b 35%, #10b981 70%, #ef4444 100%);
+            border-radius: 999px;
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+        input[type=range].train-slider::-webkit-slider-thumb {
+            height: 24px;
+            width: 24px;
+            border-radius: 50%;
+            background: #ffffff;
+            border: 3px solid #d97706;
+            cursor: pointer;
+            -webkit-appearance: none;
+            margin-top: -9px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.45);
+            transition: transform 0.1s;
+        }
+        input[type=range].train-slider::-webkit-slider-thumb:active {
+            transform: scale(1.15);
+        }
+
+        /* 汽笛按鈕按壓波紋 */
+        .whistle-btn:active {
+            transform: scale(0.94);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 1. 預設室內散景模擬背景 -->
+    <div id="fallback-bg">
+        <div class="bokeh-circle" style="width: 180px; height: 180px; background: #f59e0b; top: 12%; left: 10%;"></div>
+        <div class="bokeh-circle" style="width: 240px; height: 240px; background: #10b981; bottom: 18%; right: 8%; animation-delay: -4s;"></div>
+        <div class="bokeh-circle" style="width: 140px; height: 140px; background: #fbbf24; top: 45%; right: 25%; animation-delay: -8s;"></div>
+    </div>
+
+    <!-- 2. 手機後置相機即時影像層 -->
+    <video id="ar-video" autoplay playsinline muted></video>
+
+    <!-- 3. Three.js 3D 透明畫布層 -->
+    <div id="canvas-container"></div>
+
+    <!-- 4. UI 介面層 -->
+    <div id="ui-layer">
+        <!-- 頂部資訊列 -->
+        <header class="flex items-center justify-between gap-2">
+            <div class="interactive-panel rounded-2xl px-3.5 py-2 flex items-center gap-2.5">
+                <div class="w-8 h-8 rounded-xl bg-amber-600/90 flex items-center justify-center text-white shadow-inner text-lg">
+                    🚂
+                </div>
+                <div>
+                    <div class="text-[11px] font-mono text-amber-400 tracking-wider leading-tight">Brad/App/Game/Train</div>
+                    <h1 class="text-sm sm:text-base font-bold text-white leading-tight">AR 微縮蒸汽火車</h1>
+                </div>
+            </div>
+
+            <!-- 狀態與功能按鈕膠囊 -->
+            <div class="flex items-center gap-1.5">
+                <span id="status-badge" class="interactive-panel rounded-full px-3 py-1.5 text-xs font-medium text-emerald-300 flex items-center gap-1.5">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <span id="status-text">模擬背景</span>
+                </span>
+                <button id="btn-sound-toggle" class="interactive-panel rounded-full w-9 h-9 flex items-center justify-center text-white hover:bg-white/10 transition" title="開啟/靜音火車音效">
+                    🔇
+                </button>
+                <button id="btn-fullscreen" class="interactive-panel rounded-full w-9 h-9 flex items-center justify-center text-white hover:bg-white/10 transition" title="切換全螢幕">
+                    <svg id="icon-fs-enter" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/>
+                    </svg>
+                    <svg id="icon-fs-exit" class="w-4 h-4 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 9V4.5M9 9H4.5M9 9L3.75 3.75M9 15v4.5M9 15H4.5M9 15l-5.25 5.25M15 9h4.5M15 9V4.5M15 9l5.25-5.25M15 15h4.5M15 15v4.5m0-4.5l5.25 5.25"/>
+                    </svg>
+                </button>
+            </div>
+        </header>
+
+        <!-- 中央浮動通知訊息框（取代 alert） -->
+        <div id="toast-box" class="mx-auto max-w-xs px-4 py-2.5 rounded-2xl interactive-panel text-center text-xs sm:text-sm text-amber-100 opacity-0 transition-opacity duration-300 pointer-events-none">
+            提示訊息
+        </div>
+
+        <!-- 底部控制面板 -->
+        <footer class="w-full max-w-lg mx-auto interactive-panel rounded-3xl p-3.5 sm:p-4 flex flex-col gap-3">
+            <!-- 第一排：速度調節滑桿 -->
+            <div class="flex flex-col gap-1">
+                <div class="flex justify-between items-center text-xs text-zinc-300 px-1">
+                    <span class="font-medium flex items-center gap-1">⚙️ 蒸汽動力節流閥</span>
+                    <span id="speed-label" class="font-mono font-bold text-amber-400">巡航前進 (60%)</span>
+                </div>
+                <div class="flex items-center gap-2.5 px-1">
+                    <span class="text-[11px] text-amber-300 font-medium">倒車</span>
+                    <input id="speed-slider" type="range" min="-0.6" max="1.4" step="0.05" value="0.6" class="train-slider flex-1">
+                    <span class="text-[11px] text-rose-400 font-medium">全速</span>
+                </div>
+            </div>
+
+            <!-- 第二排：核心功能按鈕群 -->
+            <div class="grid grid-cols-3 gap-2">
+                <!-- 啟動相機 / 體感按鈕 -->
+                <button id="btn-ar-sensor" class="rounded-2xl py-2.5 px-2 bg-emerald-600/90 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm flex flex-col sm:flex-row items-center justify-center gap-1 shadow-lg transition">
+                    <span class="text-base">📷</span>
+                    <span id="btn-ar-text">啟動相機/體感</span>
+                </button>
+
+                <!-- 鳴笛按鈕 -->
+                <button id="btn-whistle" class="whistle-btn rounded-2xl py-2.5 px-2 bg-amber-600/95 hover:bg-amber-500 text-white font-bold text-xs sm:text-sm flex flex-col sm:flex-row items-center justify-center gap-1 shadow-lg transition">
+                    <span class="text-base">📯</span>
+                    <span>拉響汽笛</span>
+                </button>
+
+                <!-- 切換視角按鈕 -->
+                <button id="btn-camera-mode" class="rounded-2xl py-2.5 px-2 bg-sky-600/90 hover:bg-sky-500 text-white font-bold text-xs sm:text-sm flex flex-col sm:flex-row items-center justify-center gap-1 shadow-lg transition">
+                    <span class="text-base">👁️</span>
+                    <span id="btn-cam-text">駕駛員視角</span>
+                </button>
+            </div>
+        </footer>
+    </div>
+
+    <script>
+        /**
+         * Brad/App/Game/Train
+         * 3D AR 模擬蒸汽火車微縮生態球體世界
+         */
+
+        // ==========================================
+        // 1. 全域狀態與 DOM 參照
+        // ==========================================
+        const state = {
+            trainAngle: 0,               // 火車在圓形軌道上的角度 (弧度)
+            trainSpeed: 0.6,             // 目標速度 (-0.6 ~ 1.4)
+            currentSpeed: 0.6,           // 平滑過渡後的實際速度
+            trackRadius: 4.45,           // 圓形鐵軌半徑
+            trackGauge: 0.24,            // 精緻微縮軌距
+            islandRadius: 5.4,           // 圓形草地島嶼半徑
+            cameraMode: 'orbit',         // 'orbit' (環繞微縮球體) 或 'cab' (駕駛員第一人稱視角)
+            isCameraActive: false,       // 是否已開啟 AR 相機
+            isGyroActive: false,         // 是否已開啟陀螺儀體感
+            isSoundEnabled: false,       // 是否開啟 Web Audio 音效
+            chuffAccumulator: 0,         // 蒸汽節奏累積器
+            gyroOffset: { alpha: 0, beta: 0, gamma: 0 },
+            initialAlpha: null,
+            // 車站自動停靠與上下車狀態
+            autoStationStop: true,
+            stationState: 'running',     // 'running' | 'braking' | 'boarding' | 'departing'
+            stationTimer: 0,
+            stationCooldown: 0,
+            doorOpenProgress: 0          // 車門開啟程度 (0 ~ 1)
+        };
+
+        const ui = {
+            video: document.getElementById('ar-video'),
+            fallbackBg: document.getElementById('fallback-bg'),
+            container: document.getElementById('canvas-container'),
+            speedSlider: document.getElementById('speed-slider'),
+            speedLabel: document.getElementById('speed-label'),
+            btnArSensor: document.getElementById('btn-ar-sensor'),
+            btnArText: document.getElementById('btn-ar-text'),
+            btnWhistle: document.getElementById('btn-whistle'),
+            btnCameraMode: document.getElementById('btn-camera-mode'),
+            btnCamText: document.getElementById('btn-cam-text'),
+            btnSoundToggle: document.getElementById('btn-sound-toggle'),
+            btnFullscreen: document.getElementById('btn-fullscreen'),
+            iconFsEnter: document.getElementById('icon-fs-enter'),
+            iconFsExit: document.getElementById('icon-fs-exit'),
+            statusText: document.getElementById('status-text'),
+            toastBox: document.getElementById('toast-box')
+        };
+
+        let toastTimeout = null;
+        function showToast(msg, duration = 2800) {
+            ui.toastBox.textContent = msg;
+            ui.toastBox.style.opacity = '1';
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                ui.toastBox.style.opacity = '0';
+            }, duration);
+        }
+
+        // ==========================================
+        // 2. Web Audio API 擬真蒸汽汽笛與行駛音效引擎
+        // ==========================================
+        class SteamAudioEngine {
+            constructor() {
+                this.ctx = null;
+            }
+
+            init() {
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AudioCtx();
+                }
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+
+            // 播放經典多音階蒸汽火車汽笛聲
+            playWhistle() {
+                if (!state.isSoundEnabled) return;
+                this.init();
+                const now = this.ctx.currentTime;
+                const freqs = [311.13, 392.00, 466.16, 622.25]; // Eb 大調七和弦汽笛共鳴
+                freqs.forEach((f, idx) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
+                    osc.frequency.setValueAtTime(f * 0.96, now);
+                    osc.frequency.exponentialRampToValueAtTime(f, now + 0.14);
+                    osc.frequency.setValueAtTime(f, now + 0.85);
+                    osc.frequency.exponentialRampToValueAtTime(f * 0.92, now + 1.25);
+
+                    gain.gain.setValueAtTime(0.001, now);
+                    gain.gain.linearRampToValueAtTime(0.07 / (idx * 0.4 + 1), now + 0.12);
+                    gain.gain.setValueAtTime(0.065 / (idx * 0.4 + 1), now + 0.85);
+                    gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.28);
+
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + 1.3);
+                });
+            }
+
+            // 播放蒸汽排氣「嗤—嗤—」白噪音節奏
+            playChuff(intensity = 0.6) {
+                if (!state.isSoundEnabled) return;
+                this.init();
+                const now = this.ctx.currentTime;
+                const bufferSize = Math.floor(this.ctx.sampleRate * 0.12);
+                const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.45));
+                }
+
+                const noise = this.ctx.createBufferSource();
+                noise.buffer = buffer;
+
+                const filter = this.ctx.createBiquadFilter();
+                filter.type = 'bandpass';
+                filter.frequency.setValueAtTime(650 + intensity * 350, now);
+                filter.Q.value = 1.4;
+
+                const gain = this.ctx.createGain();
+                const vol = Math.min(0.18, 0.05 + intensity * 0.08);
+                gain.gain.setValueAtTime(vol, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+
+                noise.connect(filter);
+                filter.connect(gain);
+                gain.connect(this.ctx.destination);
+                noise.start(now);
+            }
+        }
+        const audioEngine = new SteamAudioEngine();
+
+        // ==========================================
+        // 3. Three.js 3D 場景、光照與微縮草地島嶼建構
+        // ==========================================
+        let scene, camera, renderer, controls;
+        let islandGroup, trainAssembly;
+        let locomotiveGroup, tenderGroup, passengerCars = [];
+        let coachDoors = [];         // 儲存所有客車廂可滑動開啟的車門
+        let boardingTravelers = [];  // 月台與車廂間動畫上下車的旅客
+        let townClocks = [];         // 儲存教堂與車站牆上的即時時鐘指針群組
         let drivingWheels = [];
         let connectingRods = [];
         let smokeParticles = [];
-        let levelCrossings = []; // 儲存平交道柵欄與紅燈號誌物件
-        let realTimeClocks = []; // 儲存教堂與車站的即時時鐘指針物件
+        let levelCrossings = [];     // 儲存平交道柵欄與紅燈號誌物件
         let clock = new THREE.Clock();
 
         function initThreeScene() {
-<!-- ... existing code ... -->
-            const clockRing = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.016, 8, 20), goldMat);
-            clockRing.position.set(0, 1.14, -0.775);
-            churchGroup.add(clockRing);
+            scene = new THREE.Scene();
 
-            const clockFace = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.115, 0.115, 0.03, 18),
+            camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.set(0, 7.6, 11.2);
+
+            // 開啟 alpha: true 讓畫布背景完全透明，透出後方相機或散景背景
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.setClearColor(0x000000, 0);
+            ui.container.appendChild(renderer.domElement);
+
+            // 環繞控制器（支援單指旋轉、雙指縮放）
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.06;
+            controls.enablePan = false;
+            controls.minDistance = 4.2;
+            controls.maxDistance = 19.0;
+            controls.maxPolarAngle = Math.PI * 0.92; // 允許從微縮生態球體底部仰視
+
+            // 三點式自然陽光與天空反射光照
+            const hemiLight = new THREE.HemisphereLight(0xfffbeb, 0x3f6212, 0.85);
+            hemiLight.position.set(0, 15, 0);
+            scene.add(hemiLight);
+
+            const dirLight = new THREE.DirectionalLight(0xfff7ed, 1.25);
+            dirLight.position.set(8, 14, 9);
+            dirLight.castShadow = true;
+            dirLight.shadow.mapSize.width = 1024;
+            dirLight.shadow.mapSize.height = 1024;
+            dirLight.shadow.camera.near = 1;
+            dirLight.shadow.camera.far = 35;
+            const d = 6.5;
+            dirLight.shadow.camera.left = -d;
+            dirLight.shadow.camera.right = d;
+            dirLight.shadow.camera.top = d;
+            dirLight.shadow.camera.bottom = -d;
+            scene.add(dirLight);
+
+            const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.45);
+            rimLight.position.set(-9, -4, -8);
+            scene.add(rimLight);
+
+            buildFloatingIsland();
+            buildCircularTrack();
+            buildSteamTrain();
+            initSmokeSystem();
+
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // 建構懸浮在空中的圓形草地島嶼與半球型泥土岩石剖面
+        function buildFloatingIsland() {
+            islandGroup = new THREE.Group();
+            scene.add(islandGroup);
+
+            const R = state.islandRadius;
+
+            // 1. 頂部圓形草地（保持小鎮與軌道區域平整，外緣帶微幅自然丘陵起伏）
+            const grassGeo = new THREE.CylinderGeometry(R, R * 0.98, 0.45, 72, 6);
+            const posAttr = grassGeo.attributes.position;
+            for (let i = 0; i < posAttr.count; i++) {
+                const vx = posAttr.getX(i);
+                const vy = posAttr.getY(i);
+                const vz = posAttr.getZ(i);
+                if (vy > 0) {
+                    const distFromCenter = Math.sqrt(vx * vx + vz * vz);
+                    if (distFromCenter > state.trackRadius + 0.42) {
+                        const ripple = Math.sin(vx * 2.2) * Math.cos(vz * 2.2) * 0.06;
+                        posAttr.setY(i, vy + ripple);
+                    }
+                }
+            }
+            grassGeo.computeVertexNormals();
+
+            const grassMat = new THREE.MeshStandardMaterial({
+                color: 0x4caf50,
+                roughness: 0.85,
+                metalness: 0.05,
+                flatShading: true
+            });
+            const grassMesh = new THREE.Mesh(grassGeo, grassMat);
+            grassMesh.receiveShadow = true;
+            islandGroup.add(grassMesh);
+
+            // 2. 底部半球/圓錐形泥土與岩石剖面（構成懸浮生態球體的下半部）
+            const earthGeo = new THREE.SphereGeometry(R * 0.98, 48, 24, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5);
+            const earthPos = earthGeo.attributes.position;
+            for (let i = 0; i < earthPos.count; i++) {
+                const vx = earthPos.getX(i);
+                const vy = earthPos.getY(i);
+                const vz = earthPos.getZ(i);
+                const factor = 1 - Math.abs(vy / R) * 0.16;
+                const rockNoise = 1 + Math.sin(vx * 1.8 + vy * 2.1) * Math.cos(vz * 1.8) * 0.04;
+                earthPos.setXYZ(i, vx * factor * rockNoise, vy * 0.72 - 0.18, vz * factor * rockNoise);
+            }
+            earthGeo.computeVertexNormals();
+
+            const earthMat = new THREE.MeshStandardMaterial({
+                color: 0x6d4c41,
+                roughness: 0.92,
+                metalness: 0.04,
+                flatShading: true
+            });
+            const earthMesh = new THREE.Mesh(earthGeo, earthMat);
+            islandGroup.add(earthMesh);
+
+            // 3. 中央微縮歐洲鄉村小鎮景觀
+            buildMiniatureTown();
+            // 4. 道路與鐵路交會的動態平交道與升降柵欄號誌
+            buildLevelCrossings();
+        }
+
+        // 建立可即時顯示系統正確時間的立體壁掛時鐘（教堂與車站共用）
+        function createRealTimeClock(radius, facingDir = 1) {
+            const clockGroup = new THREE.Group();
+            const goldRimMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.85, roughness: 0.2 });
+            const handMat = new THREE.MeshBasicMaterial({ color: 0x18181b });
+            const secondHandMat = new THREE.MeshBasicMaterial({ color: 0xdc2626 });
+
+            // 金色外框
+            const rim = new THREE.Mesh(new THREE.TorusGeometry(radius, radius * 0.13, 8, 24), goldRimMat);
+            clockGroup.add(rim);
+
+            // 白色鐘面
+            const face = new THREE.Mesh(
+                new THREE.CylinderGeometry(radius * 0.96, radius * 0.96, radius * 0.18, 24),
                 new THREE.MeshBasicMaterial({ color: 0xffffff })
             );
-            clockFace.rotation.x = Math.PI / 2;
-            clockFace.position.set(0, 1.14, -0.77);
-            churchGroup.add(clockFace);
+            face.rotation.x = Math.PI / 2;
+            clockGroup.add(face);
 
-            // 教堂時鐘刻度與動態時針、分針、秒針（面向 -Z 方向）
-            const churchClockHands = createClockHandsGroup(0.115, -1);
-            churchClockHands.position.set(0, 1.14, -0.786);
-            churchGroup.add(churchClockHands);
+            const zOff = facingDir * (radius * 0.11);
 
-            // 將大教堂面向中央廣場斜角坐落於西北主街區
+            // 12 小時立體刻度
+            for (let h = 0; h < 12; h++) {
+                const ang = (h / 12) * Math.PI * 2;
+                const isQuarter = (h % 3 === 0);
+                const tick = new THREE.Mesh(
+                    new THREE.BoxGeometry(isQuarter ? radius * 0.09 : radius * 0.05, isQuarter ? radius * 0.22 : radius * 0.14, 0.005),
+                    handMat
+                );
+                const rTick = radius * 0.76;
+                tick.position.set(Math.sin(ang) * rTick, Math.cos(ang) * rTick, zOff);
+                tick.rotation.z = -ang;
+                clockGroup.add(tick);
+            }
+
+            // 時針樞軸（局部 +Y 指向 12 點鐘方向）
+            const hourPivot = new THREE.Group();
+            hourPivot.position.z = zOff + facingDir * 0.003;
+            const hourMesh = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.11, radius * 0.48, 0.006), handMat);
+            hourMesh.position.y = radius * 0.20;
+            hourPivot.add(hourMesh);
+            clockGroup.add(hourPivot);
+
+            // 分針樞軸
+            const minutePivot = new THREE.Group();
+            minutePivot.position.z = zOff + facingDir * 0.006;
+            const minuteMesh = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.075, radius * 0.72, 0.006), handMat);
+            minuteMesh.position.y = radius * 0.30;
+            minutePivot.add(minuteMesh);
+            clockGroup.add(minutePivot);
+
+            // 秒針樞軸
+            const secondPivot = new THREE.Group();
+            secondPivot.position.z = zOff + facingDir * 0.009;
+            const secondMesh = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.04, radius * 0.80, 0.005), secondHandMat);
+            secondMesh.position.y = radius * 0.32;
+            secondPivot.add(secondMesh);
+            clockGroup.add(secondPivot);
+
+            // 中央金色軸帽
+            const cap = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.09, 8, 8), goldRimMat);
+            cap.position.z = zOff + facingDir * 0.011;
+            clockGroup.add(cap);
+
+            townClocks.push({
+                hourPivot,
+                minutePivot,
+                secondPivot,
+                facingDir
+            });
+
+            return clockGroup;
+        }
+
+        // 每幀更新所有時鐘指針以精準顯示裝置系統當地時間
+        function updateTownClocks() {
+            const now = new Date();
+            const sec = now.getSeconds() + now.getMilliseconds() / 1000;
+            const min = now.getMinutes() + sec / 60;
+            const hr = (now.getHours() % 12) + min / 60;
+
+            const hrAngle = (hr / 12) * Math.PI * 2;
+            const minAngle = (min / 60) * Math.PI * 2;
+            const secAngle = (sec / 60) * Math.PI * 2;
+
+            townClocks.forEach(c => {
+                // facingDir = +1 (面向 +Z) 時，順時針為 -Z 旋轉；facingDir = -1 (面向 -Z) 時，順時針為 +Z 旋轉
+                c.hourPivot.rotation.z = -c.facingDir * hrAngle;
+                c.minutePivot.rotation.z = -c.facingDir * minAngle;
+                c.secondPivot.rotation.z = -c.facingDir * secAngle;
+            });
+        }
+
+        // 動態生成程序化屋瓦紋理與凹凸貼圖
+        function createRoofTileTextures(baseHex, darkHex) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+
+            const bumpCanvas = document.createElement('canvas');
+            bumpCanvas.width = 256;
+            bumpCanvas.height = 256;
+            const bCtx = bumpCanvas.getContext('2d');
+
+            ctx.fillStyle = baseHex;
+            ctx.fillRect(0, 0, 256, 256);
+            bCtx.fillStyle = '#808080';
+            bCtx.fillRect(0, 0, 256, 256);
+
+            const rows = 12;
+            const cols = 12;
+            const rowH = 256 / rows;
+            const colW = 256 / cols;
+
+            for (let r = 0; r < rows; r++) {
+                const offsetX = (r % 2) * (colW * 0.5);
+                for (let c = -1; c <= cols; c++) {
+                    const x = c * colW + offsetX;
+                    const y = r * rowH;
+
+                    const shade = (Math.sin(r * 7.3 + c * 13.1) * 0.5 + 0.5) * 0.22;
+                    ctx.fillStyle = shade > 0.11 ? baseHex : darkHex;
+                    ctx.beginPath();
+                    ctx.arc(x + colW * 0.5, y + rowH * 0.55, colW * 0.48, 0, Math.PI, false);
+                    ctx.fill();
+
+                    ctx.strokeStyle = 'rgba(15, 10, 8, 0.45)';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.arc(x + colW * 0.5, y + rowH * 0.55, colW * 0.48, 0.1, Math.PI - 0.1, false);
+                    ctx.stroke();
+
+                    const grad = bCtx.createLinearGradient(x, y, x, y + rowH);
+                    grad.addColorStop(0, '#555555');
+                    grad.addColorStop(0.5, '#e5e5e5');
+                    grad.addColorStop(1, '#222222');
+                    bCtx.fillStyle = grad;
+                    bCtx.beginPath();
+                    bCtx.arc(x + colW * 0.5, y + rowH * 0.55, colW * 0.47, 0, Math.PI, false);
+                    bCtx.fill();
+                }
+            }
+
+            const map = new THREE.CanvasTexture(canvas);
+            map.wrapS = THREE.RepeatWrapping;
+            map.wrapT = THREE.RepeatWrapping;
+            map.repeat.set(3, 3);
+
+            const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+            bumpMap.wrapS = THREE.RepeatWrapping;
+            bumpMap.wrapT = THREE.RepeatWrapping;
+            bumpMap.repeat.set(3, 3);
+
+            return { map, bumpMap };
+        }
+
+        // 建構軌道中央的精緻微縮歐洲鄉村小鎮
+        function buildMiniatureTown() {
+            const townGroup = new THREE.Group();
+            townGroup.position.y = 0.225; // 緊貼草地頂面
+            islandGroup.add(townGroup);
+            townClocks = [];
+
+            // --- A. 高密度細緻小石板道路、路緣石與中央圓形鵝卵石廣場 ---
+            const roadBaseMat = new THREE.MeshStandardMaterial({
+                color: 0x57534e,
+                roughness: 0.95
+            });
+            const curbMat = new THREE.MeshStandardMaterial({
+                color: 0xd6d3d1,
+                roughness: 0.78
+            });
+
+            // 中央圓形石板廣場基座與花崗岩外圈路緣
+            const plazaOuter = new THREE.Mesh(new THREE.CylinderGeometry(1.26, 1.30, 0.024, 48), curbMat);
+            plazaOuter.position.y = 0.012;
+            plazaOuter.receiveShadow = true;
+            townGroup.add(plazaOuter);
+
+            const plazaMortar = new THREE.Mesh(new THREE.CylinderGeometry(1.19, 1.19, 0.026, 48), roadBaseMat);
+            plazaMortar.position.y = 0.013;
+            plazaMortar.receiveShadow = true;
+            townGroup.add(plazaMortar);
+
+            // 十字大道砂漿基底與整齊花崗岩路緣石
+            const nsRoadLen = 8.7;
+            const nsRoadZ = 0.90;
+            const mainStreet = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.020, nsRoadLen), roadBaseMat);
+            mainStreet.position.set(0, 0.010, nsRoadZ);
+            mainStreet.receiveShadow = true;
+            townGroup.add(mainStreet);
+
+            [-0.245, 0.245].forEach(cx => {
+                const curb = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.032, nsRoadLen), curbMat);
+                curb.position.set(cx, 0.016, nsRoadZ);
+                townGroup.add(curb);
+            });
+
+            const ewRoadLen = 10.5;
+            const crossStreet = new THREE.Mesh(new THREE.BoxGeometry(ewRoadLen, 0.020, 0.46), roadBaseMat);
+            crossStreet.position.set(0, 0.010, 0);
+            crossStreet.receiveShadow = true;
+            townGroup.add(crossStreet);
+
+            [-0.245, 0.245].forEach(cz => {
+                const curb = new THREE.Mesh(new THREE.BoxGeometry(ewRoadLen, 0.032, 0.032), curbMat);
+                curb.position.set(0, 0.016, cz);
+                townGroup.add(curb);
+            });
+
+            // 使用 InstancedMesh 鋪設數千塊精細微小石板
+            const cobbleGeo = new THREE.BoxGeometry(0.056, 0.010, 0.042);
+            const cobbleMat = new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                roughness: 0.82,
+                metalness: 0.05
+            });
+
+            const cobbleTransforms = [];
+            const cobblePalette = [
+                new THREE.Color(0xd6d3d1),
+                new THREE.Color(0xa8a29e),
+                new THREE.Color(0xe7e5e4),
+                new THREE.Color(0x8c857d),
+                new THREE.Color(0xc4b5a5)
+            ];
+
+            // 1) 中央圓形廣場同心圓扇形小石板拼湊
+            const ringStep = 0.058;
+            for (let r = 0.56; r <= 1.15; r += ringStep) {
+                const circumference = 2 * Math.PI * r;
+                const count = Math.floor(circumference / 0.064);
+                const ringIdx = Math.round(r / ringStep);
+                for (let k = 0; k < count; k++) {
+                    const ang = (k / count) * Math.PI * 2 + (ringIdx % 2) * (Math.PI / count);
+                    const px = Math.cos(ang) * r;
+                    const pz = Math.sin(ang) * r;
+                    const isSpoke = (k % Math.max(1, Math.round(count / 16)) === 0);
+                    const color = isSpoke
+                        ? new THREE.Color(0x68625c)
+                        : cobblePalette[(ringIdx * 3 + k * 7) % cobblePalette.length];
+                    cobbleTransforms.push({
+                        x: px,
+                        y: 0.027 + Math.sin(k * 3.1 + ringIdx) * 0.0015,
+                        z: pz,
+                        rotY: -ang + Math.PI / 2,
+                        sx: 0.92 + ((k * 17) % 10) * 0.015,
+                        sz: 0.94,
+                        color
+                    });
+                }
+            }
+
+            // 2) 南北向石板大道錯縫小石板
+            const laneOffsets = [-0.165, -0.098, -0.033, 0.033, 0.098, 0.165];
+            let rowCounter = 0;
+            for (let z = -3.35; z <= 5.15; z += 0.052) {
+                rowCounter++;
+                if (Math.hypot(0, z) < 1.16) continue;
+                if (Math.abs(z - state.trackRadius) < 0.34) continue;
+
+                laneOffsets.forEach((lx, colIdx) => {
+                    const staggerZ = (colIdx % 2) * 0.025;
+                    const isEdge = (colIdx === 0 || colIdx === laneOffsets.length - 1);
+                    const color = isEdge
+                        ? new THREE.Color(0x9a948c)
+                        : cobblePalette[(rowCounter * 5 + colIdx * 11) % cobblePalette.length];
+                    cobbleTransforms.push({
+                        x: lx,
+                        y: 0.021 + Math.cos(rowCounter + colIdx) * 0.0014,
+                        z: z + staggerZ,
+                        rotY: ((rowCounter + colIdx) % 3 - 1) * 0.04,
+                        sx: 1.02,
+                        sz: 1.05,
+                        color
+                    });
+                });
+            }
+
+            // 3) 東西向石板大道錯縫小石板
+            let colCounter = 0;
+            for (let x = -5.15; x <= 5.15; x += 0.052) {
+                colCounter++;
+                if (Math.hypot(x, 0) < 1.16) continue;
+                if (Math.abs(Math.abs(x) - state.trackRadius) < 0.34) continue;
+
+                laneOffsets.forEach((lz, rowIdx) => {
+                    const staggerX = (rowIdx % 2) * 0.025;
+                    const isEdge = (rowIdx === 0 || rowIdx === laneOffsets.length - 1);
+                    const color = isEdge
+                        ? new THREE.Color(0x9a948c)
+                        : cobblePalette[(colCounter * 7 + rowIdx * 13) % cobblePalette.length];
+                    cobbleTransforms.push({
+                        x: x + staggerX,
+                        y: 0.021 + Math.sin(colCounter + rowIdx) * 0.0014,
+                        z: lz,
+                        rotY: Math.PI / 2 + ((colCounter + rowIdx) % 3 - 1) * 0.04,
+                        sx: 1.02,
+                        sz: 1.05,
+                        color
+                    });
+                });
+            }
+
+            const cobbleInstanced = new THREE.InstancedMesh(cobbleGeo, cobbleMat, cobbleTransforms.length);
+            cobbleInstanced.receiveShadow = true;
+            const dummy = new THREE.Object3D();
+            cobbleTransforms.forEach((item, i) => {
+                dummy.position.set(item.x, item.y, item.z);
+                dummy.rotation.set(0, item.rotY, 0);
+                dummy.scale.set(item.sx, 1, item.sz);
+                dummy.updateMatrix();
+                cobbleInstanced.setMatrixAt(i, dummy.matrix);
+                cobbleInstanced.setColorAt(i, item.color);
+            });
+            cobbleInstanced.instanceMatrix.needsUpdate = true;
+            if (cobbleInstanced.instanceColor) cobbleInstanced.instanceColor.needsUpdate = true;
+            townGroup.add(cobbleInstanced);
+
+            // 廣場中央古典噴泉水池與周邊露天咖啡座
+            const fountainGroup = new THREE.Group();
+            const stoneMat = new THREE.MeshStandardMaterial({ color: 0xe7e5e4, roughness: 0.68 });
+            const waterMat = new THREE.MeshStandardMaterial({
+                color: 0x38bdf8,
+                roughness: 0.12,
+                metalness: 0.35
+            });
+
+            const basinStep = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.55, 0.04, 32), curbMat);
+            basinStep.position.y = 0.02;
+            fountainGroup.add(basinStep);
+
+            const basinOuter = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.40, 0.14, 32), stoneMat);
+            basinOuter.position.y = 0.09;
+            basinOuter.castShadow = true;
+            fountainGroup.add(basinOuter);
+
+            const waterDisk = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.15, 32), waterMat);
+            waterDisk.position.y = 0.092;
+            fountainGroup.add(waterDisk);
+
+            const centerPillar = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 0.38, 16), stoneMat);
+            centerPillar.position.y = 0.25;
+            centerPillar.castShadow = true;
+            fountainGroup.add(centerPillar);
+
+            const topBowl = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.11, 0.08, 20), stoneMat);
+            topBowl.position.y = 0.40;
+            fountainGroup.add(topBowl);
+
+            const waterSpout = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.20, 12), waterMat);
+            waterSpout.position.y = 0.50;
+            fountainGroup.add(waterSpout);
+
+            townGroup.add(fountainGroup);
+
+            // 廣場四周露天咖啡遮陽傘
+            const umbrellaColors = [0xdc2626, 0xd97706, 0x0284c7];
+            [
+                [-0.78, -0.78, 0],
+                [0.78, -0.78, 1],
+                [0.78, 0.78, 2]
+            ].forEach(([ux, uz, cIdx]) => {
+                const cafe = new THREE.Group();
+                const table = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.015, 14), stoneMat);
+                table.position.y = 0.14;
+                cafe.add(table);
+
+                const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.34, 8), stoneMat);
+                pole.position.y = 0.17;
+                cafe.add(pole);
+
+                const canopy = new THREE.Mesh(
+                    new THREE.ConeGeometry(0.21, 0.09, 8),
+                    new THREE.MeshStandardMaterial({ color: umbrellaColors[cIdx], roughness: 0.7, flatShading: true })
+                );
+                canopy.position.y = 0.34;
+                canopy.castShadow = true;
+                cafe.add(canopy);
+
+                cafe.position.set(ux, 0.025, uz);
+                townGroup.add(cafe);
+            });
+
+            // 預先建立多種配色的立體屋瓦材質
+            const slateRoofTex = createRoofTileTextures('#334155', '#1e293b');
+            const terracottaRoofTex = createRoofTileTextures('#c2410c', '#7c2d12');
+            const crimsonRoofTex = createRoofTileTextures('#b91c1c', '#7f1d1d');
+            const amberRoofTex = createRoofTileTextures('#b45309', '#78350f');
+            const navyRoofTex = createRoofTileTextures('#1e3a8a', '#172554');
+
+            const churchRoofMat = new THREE.MeshStandardMaterial({
+                map: slateRoofTex.map,
+                bumpMap: slateRoofTex.bumpMap,
+                bumpScale: 0.025,
+                roughness: 0.58
+            });
+
+            // --- B. 小鎮核心宏偉地標：哥德式雙塔大教堂 (Grand Gothic Cathedral) ---
+            const churchGroup = new THREE.Group();
+            const wallCream = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.74 });
+            const stoneTrim = new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.70 });
+            const darkStone = new THREE.MeshStandardMaterial({ color: 0xa8a29e, roughness: 0.75 });
+            const warmWinMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+            const stainedGlassMat = new THREE.MeshBasicMaterial({ color: 0xf472b6 });
+            const blueGlassMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+            const goldMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.85, roughness: 0.18 });
+
+            // 1. 宏偉石砌基座與四層禮儀入口階梯
+            const churchBase = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.09, 1.84), stoneTrim);
+            churchBase.position.set(0, 0.045, 0.06);
+            churchBase.receiveShadow = true;
+            churchGroup.add(churchBase);
+
+            for (let st = 0; st < 4; st++) {
+                const step = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.68 - st * 0.06, 0.024, 0.28 - st * 0.05),
+                    stoneTrim
+                );
+                step.position.set(0, 0.012 + st * 0.022, -0.90 + st * 0.04);
+                churchGroup.add(step);
+            }
+
+            // 2. 十字型大殿主體
+            const nave = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.80, 1.50), wallCream);
+            nave.position.set(0, 0.49, 0.12);
+            nave.castShadow = true;
+            nave.receiveShadow = true;
+            churchGroup.add(nave);
+
+            const clerestoryNave = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.22, 1.44), wallCream);
+            clerestoryNave.position.set(0, 0.96, 0.12);
+            churchGroup.add(clerestoryNave);
+
+            const transept = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.76, 0.46), wallCream);
+            transept.position.set(0, 0.47, 0.22);
+            transept.castShadow = true;
+            churchGroup.add(transept);
+
+            const apse = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.72, 10), wallCream);
+            apse.position.set(0, 0.45, 0.88);
+            apse.castShadow = true;
+            churchGroup.add(apse);
+
+            const apseRoof = new THREE.Mesh(new THREE.ConeGeometry(0.47, 0.44, 10), churchRoofMat);
+            apseRoof.position.set(0, 1.02, 0.88);
+            apseRoof.castShadow = true;
+            churchGroup.add(apseRoof);
+
+            // 3. 大殿雙坡屋瓦斜屋頂與橫廳屋頂
+            const naveRoof = new THREE.Mesh(new THREE.ConeGeometry(0.68, 0.50, 4), churchRoofMat);
+            naveRoof.scale.set(0.84, 1, 1.62);
+            naveRoof.rotation.y = Math.PI / 4;
+            naveRoof.position.set(0, 1.28, 0.12);
+            naveRoof.castShadow = true;
+            churchGroup.add(naveRoof);
+
+            const transeptRoof = new THREE.Mesh(new THREE.ConeGeometry(0.58, 0.46, 4), churchRoofMat);
+            transeptRoof.scale.set(1.72, 1, 0.62);
+            transeptRoof.rotation.y = Math.PI / 4;
+            transeptRoof.position.set(0, 1.06, 0.22);
+            transeptRoof.castShadow = true;
+            churchGroup.add(transeptRoof);
+
+            const flecheBase = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.22, 8), stoneTrim);
+            flecheBase.position.set(0, 1.48, 0.22);
+            churchGroup.add(flecheBase);
+
+            const fleche = new THREE.Mesh(new THREE.ConeGeometry(0.10, 0.62, 8), churchRoofMat);
+            fleche.position.set(0, 1.88, 0.22);
+            churchGroup.add(fleche);
+
+            // 4. 雙層飛扶壁支柱與彩繪長窗
+            [-0.44, -0.14, 0.54].forEach(bz => {
+                [-0.55, 0.55].forEach(bx => {
+                    const sideSign = Math.sign(bx);
+                    const pier = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.82, 0.11), stoneTrim);
+                    pier.position.set(bx, 0.48, bz);
+                    churchGroup.add(pier);
+
+                    const flyer = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.045, 0.06), darkStone);
+                    flyer.position.set(bx - sideSign * 0.11, 0.86, bz);
+                    flyer.rotation.z = sideSign * 0.45;
+                    churchGroup.add(flyer);
+
+                    const pinnacle = new THREE.Mesh(new THREE.ConeGeometry(0.058, 0.22, 4), stoneTrim);
+                    pinnacle.rotation.y = Math.PI / 4;
+                    pinnacle.position.set(bx, 0.99, bz);
+                    churchGroup.add(pinnacle);
+                });
+
+                const sideWin = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.36, 0.14), warmWinMat);
+                sideWin.position.set(0, 0.50, bz);
+                churchGroup.add(sideWin);
+            });
+
+            const transeptRose = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 1.38, 16), blueGlassMat);
+            transeptRose.rotation.z = Math.PI / 2;
+            transeptRose.position.set(0, 0.58, 0.22);
+            churchGroup.add(transeptRose);
+
+            // 5. 正立面雙鐘塔與中央山形牆玫瑰花窗
+            [-0.33, 0.33].forEach(tx => {
+                const towerLower = new THREE.Mesh(new THREE.BoxGeometry(0.38, 1.18, 0.40), wallCream);
+                towerLower.position.set(tx, 0.68, -0.60);
+                towerLower.castShadow = true;
+                churchGroup.add(towerLower);
+
+                const cornice1 = new THREE.Mesh(new THREE.BoxGeometry(0.43, 0.055, 0.45), stoneTrim);
+                cornice1.position.set(tx, 1.27, -0.60);
+                churchGroup.add(cornice1);
+
+                const towerUpper = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.50, 0.34), wallCream);
+                towerUpper.position.set(tx, 1.54, -0.60);
+                towerUpper.castShadow = true;
+                churchGroup.add(towerUpper);
+
+                const belfryWin = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.28, 0.13), warmWinMat);
+                belfryWin.position.set(tx, 1.56, -0.60);
+                churchGroup.add(belfryWin);
+
+                const cornice2 = new THREE.Mesh(new THREE.BoxGeometry(0.37, 0.05, 0.39), stoneTrim);
+                cornice2.position.set(tx, 1.80, -0.60);
+                churchGroup.add(cornice2);
+
+                [[-0.15, -0.15], [0.15, -0.15], [-0.15, 0.15], [0.15, 0.15]].forEach(([px, pz]) => {
+                    const miniSpire = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.22, 4), stoneTrim);
+                    miniSpire.rotation.y = Math.PI / 4;
+                    miniSpire.position.set(tx + px, 1.92, -0.60 + pz);
+                    churchGroup.add(miniSpire);
+                });
+
+                const spire = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.86, 8), churchRoofMat);
+                spire.position.set(tx, 2.24, -0.60);
+                spire.castShadow = true;
+                churchGroup.add(spire);
+
+                const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.18, 0.024), goldMat);
+                crossV.position.set(tx, 2.74, -0.60);
+                churchGroup.add(crossV);
+                const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.024, 0.024), goldMat);
+                crossH.position.set(tx, 2.76, -0.60);
+                churchGroup.add(crossH);
+            });
+
+            // 中央華麗層疊式門廊、大型玫瑰花窗、三角形山花與即時同步大鐘
+            const portalOuter = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.48, 0.10), stoneTrim);
+            portalOuter.position.set(0, 0.32, -0.77);
+            churchGroup.add(portalOuter);
+
+            const portalInner = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.38, 0.11), darkStone);
+            portalInner.position.set(0, 0.28, -0.775);
+            churchGroup.add(portalInner);
+
+            const mainDoor = new THREE.Mesh(
+                new THREE.BoxGeometry(0.20, 0.32, 0.12),
+                new THREE.MeshStandardMaterial({ color: 0x5c2d0c })
+            );
+            mainDoor.position.set(0, 0.25, -0.78);
+            churchGroup.add(mainDoor);
+
+            const centerGable = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.28, 3), stoneTrim);
+            centerGable.rotation.x = Math.PI / 2;
+            centerGable.position.set(0, 1.38, -0.76);
+            churchGroup.add(centerGable);
+
+            const roseFrame = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.024, 8, 24), stoneTrim);
+            roseFrame.position.set(0, 0.78, -0.775);
+            churchGroup.add(roseFrame);
+
+            const roseWindow = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.03, 20), stainedGlassMat);
+            roseWindow.rotation.x = Math.PI / 2;
+            roseWindow.position.set(0, 0.78, -0.77);
+            churchGroup.add(roseWindow);
+
+            for (let sp = 0; sp < 4; sp++) {
+                const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.014, 0.035), goldMat);
+                spoke.rotation.z = (sp * Math.PI) / 4;
+                spoke.position.set(0, 0.78, -0.772);
+                churchGroup.add(spoke);
+            }
+
+            // 教堂正立面即時顯示系統時間的金色大鐘 (facingDir = -1 朝向 -Z 正面)
+            const churchClock = createRealTimeClock(0.13, -1);
+            churchClock.position.set(0, 1.14, -0.775);
+            churchGroup.add(churchClock);
+
             churchGroup.position.set(-1.58, 0, -1.48);
             churchGroup.rotation.y = Math.PI * 0.25;
             townGroup.add(churchGroup);
-<!-- ... existing code ... -->
-            // 面向月台與面向小鎮的雙面車站大鐘
+
+            // --- C. 沿著十字石板街廓整齊排列的彩色歐式屋瓦小屋 ---
+            function createCottage(opts) {
+                const { x, z, rotY, w, h, d, wallColor, roofTex, hasChimney = true, hasDormer = true } = opts;
+                const house = new THREE.Group();
+
+                const plinth = new THREE.Mesh(
+                    new THREE.BoxGeometry(w + 0.03, 0.05, d + 0.03),
+                    stoneTrim
+                );
+                plinth.position.y = 0.025;
+                plinth.receiveShadow = true;
+                house.add(plinth);
+
+                const body = new THREE.Mesh(
+                    new THREE.BoxGeometry(w, h, d),
+                    new THREE.MeshStandardMaterial({ color: wallColor, roughness: 0.78 })
+                );
+                body.position.y = 0.05 + h * 0.5;
+                body.castShadow = true;
+                body.receiveShadow = true;
+                house.add(body);
+
+                const timberMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.85 });
+                [-w * 0.48, w * 0.48].forEach(tx => {
+                    [-d * 0.48, d * 0.48].forEach(tz => {
+                        const post = new THREE.Mesh(new THREE.BoxGeometry(0.024, h, 0.024), timberMat);
+                        post.position.set(tx, 0.05 + h * 0.5, tz);
+                        house.add(post);
+                    });
+                });
+                const midBeam = new THREE.Mesh(new THREE.BoxGeometry(w + 0.012, 0.022, d + 0.012), timberMat);
+                midBeam.position.y = 0.05 + h * 0.52;
+                house.add(midBeam);
+
+                const roofMat = new THREE.MeshStandardMaterial({
+                    map: roofTex.map,
+                    bumpMap: roofTex.bumpMap,
+                    bumpScale: 0.025,
+                    roughness: 0.62
+                });
+                const roofH = h * 0.68;
+                const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.76, roofH, 4), roofMat);
+                roof.scale.set(w / Math.max(w, d), 1, d / Math.max(w, d));
+                roof.rotation.y = Math.PI / 4;
+                roof.position.y = 0.05 + h + roofH * 0.46;
+                roof.castShadow = true;
+                house.add(roof);
+
+                if (hasDormer) {
+                    const dormer = new THREE.Mesh(
+                        new THREE.BoxGeometry(w * 0.28, roofH * 0.42, d * 0.34),
+                        new THREE.MeshStandardMaterial({ color: wallColor, roughness: 0.78 })
+                    );
+                    dormer.position.set(0, 0.05 + h + roofH * 0.34, d * 0.24);
+                    house.add(dormer);
+
+                    const dormerWin = new THREE.Mesh(new THREE.BoxGeometry(w * 0.16, roofH * 0.24, 0.02), warmWinMat);
+                    dormerWin.position.set(0, 0.05 + h + roofH * 0.34, d * 0.415);
+                    house.add(dormerWin);
+
+                    const dormerRoof = new THREE.Mesh(new THREE.ConeGeometry(w * 0.23, roofH * 0.26, 4), roofMat);
+                    dormerRoof.rotation.y = Math.PI / 4;
+                    dormerRoof.position.set(0, 0.05 + h + roofH * 0.62, d * 0.26);
+                    house.add(dormerRoof);
+                }
+
+                if (hasChimney) {
+                    const chimney = new THREE.Mesh(
+                        new THREE.BoxGeometry(0.065, roofH * 0.85, 0.065),
+                        new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.85 })
+                    );
+                    chimney.position.set(w * 0.26, 0.05 + h + roofH * 0.68, -d * 0.14);
+                    house.add(chimney);
+                }
+
+                const door = new THREE.Mesh(new THREE.BoxGeometry(w * 0.24, h * 0.46, 0.02), timberMat);
+                door.position.set(0, 0.05 + h * 0.23, d * 0.505);
+                house.add(door);
+
+                [-w * 0.27, w * 0.27].forEach(wx => {
+                    const win1 = new THREE.Mesh(new THREE.BoxGeometry(w * 0.18, h * 0.22, 0.02), warmWinMat);
+                    win1.position.set(wx, 0.05 + h * 0.28, d * 0.505);
+                    house.add(win1);
+
+                    const win2 = new THREE.Mesh(new THREE.BoxGeometry(w * 0.18, h * 0.22, 0.02), warmWinMat);
+                    win2.position.set(wx, 0.05 + h * 0.74, d * 0.505);
+                    house.add(win2);
+                });
+
+                house.position.set(x, 0, z);
+                house.rotation.y = rotY;
+                townGroup.add(house);
+            }
+
+            // 沿著十字石板街廓與外環整齊配置 44 棟歐式街屋，營造繁榮生動的小鎮聚落
+            const cottageConfigs = [
+                // 東北街區（面向東西大道、南北大道與內外環街廓）
+                { x: 0.62, z: -1.48, rotY: -Math.PI / 2, w: 0.44, h: 0.38, d: 0.38, wallColor: 0xfef3c7, roofTex: terracottaRoofTex },
+                { x: 0.62, z: -2.02, rotY: -Math.PI / 2, w: 0.42, h: 0.34, d: 0.36, wallColor: 0xffedd5, roofTex: crimsonRoofTex },
+                { x: 0.62, z: -2.56, rotY: -Math.PI / 2, w: 0.40, h: 0.36, d: 0.36, wallColor: 0xe0f2fe, roofTex: slateRoofTex },
+                { x: 1.44, z: -0.62, rotY: 0, w: 0.44, h: 0.36, d: 0.38, wallColor: 0xe0f2fe, roofTex: navyRoofTex },
+                { x: 1.98, z: -0.62, rotY: 0, w: 0.44, h: 0.40, d: 0.38, wallColor: 0xfce7f3, roofTex: slateRoofTex },
+                { x: 2.52, z: -0.62, rotY: 0, w: 0.42, h: 0.35, d: 0.36, wallColor: 0xfef9c3, roofTex: amberRoofTex },
+                { x: 3.06, z: -0.62, rotY: 0, w: 0.40, h: 0.34, d: 0.36, wallColor: 0xdcfce7, roofTex: terracottaRoofTex },
+                { x: 1.44, z: -1.36, rotY: Math.PI, w: 0.44, h: 0.36, d: 0.36, wallColor: 0xdcfce7, roofTex: terracottaRoofTex, hasDormer: false },
+                { x: 1.98, z: -1.36, rotY: Math.PI, w: 0.44, h: 0.38, d: 0.36, wallColor: 0xffedd5, roofTex: crimsonRoofTex },
+                { x: 2.52, z: -1.36, rotY: Math.PI, w: 0.42, h: 0.35, d: 0.36, wallColor: 0xfef3c7, roofTex: navyRoofTex },
+                { x: 1.44, z: -2.02, rotY: 0, w: 0.42, h: 0.36, d: 0.36, wallColor: 0xfce7f3, roofTex: amberRoofTex },
+                { x: 1.98, z: -2.02, rotY: 0, w: 0.42, h: 0.34, d: 0.36, wallColor: 0xe0f2fe, roofTex: crimsonRoofTex },
+
+                // 東南街區
+                { x: 0.62, z: 1.44, rotY: -Math.PI / 2, w: 0.44, h: 0.38, d: 0.38, wallColor: 0xfef3c7, roofTex: crimsonRoofTex },
+                { x: 0.62, z: 1.98, rotY: -Math.PI / 2, w: 0.44, h: 0.35, d: 0.38, wallColor: 0xe0f2fe, roofTex: slateRoofTex },
+                { x: 0.62, z: 2.52, rotY: -Math.PI / 2, w: 0.42, h: 0.34, d: 0.36, wallColor: 0xffedd5, roofTex: amberRoofTex },
+                { x: 0.62, z: 3.06, rotY: -Math.PI / 2, w: 0.40, h: 0.36, d: 0.36, wallColor: 0xfce7f3, roofTex: terracottaRoofTex },
+                { x: 1.44, z: 0.62, rotY: Math.PI, w: 0.44, h: 0.38, d: 0.38, wallColor: 0xfce7f3, roofTex: terracottaRoofTex },
+                { x: 1.98, z: 0.62, rotY: Math.PI, w: 0.44, h: 0.36, d: 0.38, wallColor: 0xfef9c3, roofTex: navyRoofTex },
+                { x: 2.52, z: 0.62, rotY: Math.PI, w: 0.42, h: 0.34, d: 0.36, wallColor: 0xdcfce7, roofTex: crimsonRoofTex },
+                { x: 3.06, z: 0.62, rotY: Math.PI, w: 0.40, h: 0.35, d: 0.36, wallColor: 0xfef3c7, roofTex: slateRoofTex },
+                { x: 1.44, z: 1.44, rotY: 0, w: 0.44, h: 0.36, d: 0.38, wallColor: 0xffedd5, roofTex: slateRoofTex },
+                { x: 1.98, z: 1.44, rotY: 0, w: 0.42, h: 0.38, d: 0.36, wallColor: 0xe0f2fe, roofTex: terracottaRoofTex },
+                { x: 2.52, z: 1.44, rotY: 0, w: 0.42, h: 0.34, d: 0.36, wallColor: 0xfef9c3, roofTex: crimsonRoofTex, hasDormer: false },
+                { x: 1.44, z: 2.12, rotY: Math.PI, w: 0.42, h: 0.35, d: 0.36, wallColor: 0xdcfce7, roofTex: amberRoofTex },
+                { x: 1.98, z: 2.12, rotY: Math.PI, w: 0.42, h: 0.36, d: 0.36, wallColor: 0xfce7f3, roofTex: navyRoofTex },
+
+                // 西南街區
+                { x: -0.62, z: 1.44, rotY: Math.PI / 2, w: 0.44, h: 0.38, d: 0.38, wallColor: 0xffedd5, roofTex: terracottaRoofTex },
+                { x: -0.62, z: 1.98, rotY: Math.PI / 2, w: 0.44, h: 0.35, d: 0.38, wallColor: 0xfef3c7, roofTex: navyRoofTex },
+                { x: -0.62, z: 2.52, rotY: Math.PI / 2, w: 0.42, h: 0.34, d: 0.36, wallColor: 0xe0f2fe, roofTex: crimsonRoofTex },
+                { x: -0.62, z: 3.06, rotY: Math.PI / 2, w: 0.40, h: 0.36, d: 0.36, wallColor: 0xdcfce7, roofTex: slateRoofTex },
+                { x: -1.44, z: 0.62, rotY: Math.PI, w: 0.44, h: 0.38, d: 0.38, wallColor: 0xdcfce7, roofTex: amberRoofTex },
+                { x: -1.98, z: 0.62, rotY: Math.PI, w: 0.44, h: 0.36, d: 0.38, wallColor: 0xfce7f3, roofTex: terracottaRoofTex },
+                { x: -2.52, z: 0.62, rotY: Math.PI, w: 0.42, h: 0.34, d: 0.36, wallColor: 0xfef9c3, roofTex: slateRoofTex },
+                { x: -3.06, z: 0.62, rotY: Math.PI, w: 0.40, h: 0.35, d: 0.36, wallColor: 0xffedd5, roofTex: crimsonRoofTex },
+                { x: -1.44, z: 1.44, rotY: 0, w: 0.44, h: 0.36, d: 0.36, wallColor: 0xe0f2fe, roofTex: crimsonRoofTex },
+                { x: -1.98, z: 1.44, rotY: 0, w: 0.42, h: 0.38, d: 0.36, wallColor: 0xfef3c7, roofTex: terracottaRoofTex },
+                { x: -2.52, z: 1.44, rotY: 0, w: 0.42, h: 0.34, d: 0.36, wallColor: 0xfce7f3, roofTex: navyRoofTex, hasDormer: false },
+                { x: -1.44, z: 2.12, rotY: Math.PI, w: 0.42, h: 0.36, d: 0.36, wallColor: 0xffedd5, roofTex: slateRoofTex },
+                { x: -1.98, z: 2.12, rotY: Math.PI, w: 0.42, h: 0.34, d: 0.36, wallColor: 0xdcfce7, roofTex: amberRoofTex },
+
+                // 西北外圍（哥德式大教堂周邊街屋）
+                { x: -2.18, z: -0.62, rotY: 0, w: 0.44, h: 0.36, d: 0.38, wallColor: 0xfef3c7, roofTex: crimsonRoofTex },
+                { x: -2.72, z: -0.62, rotY: 0, w: 0.42, h: 0.34, d: 0.36, wallColor: 0xe0f2fe, roofTex: terracottaRoofTex },
+                { x: -3.24, z: -0.62, rotY: 0, w: 0.40, h: 0.35, d: 0.36, wallColor: 0xfce7f3, roofTex: navyRoofTex },
+                { x: -2.65, z: -1.36, rotY: Math.PI / 2, w: 0.42, h: 0.36, d: 0.36, wallColor: 0xdcfce7, roofTex: amberRoofTex },
+                { x: -2.65, z: -1.92, rotY: Math.PI / 2, w: 0.40, h: 0.34, d: 0.36, wallColor: 0xffedd5, roofTex: slateRoofTex },
+                { x: -0.62, z: -2.28, rotY: Math.PI / 2, w: 0.42, h: 0.36, d: 0.36, wallColor: 0xfef9c3, roofTex: terracottaRoofTex }
+            ];
+            cottageConfigs.forEach(cfg => createCottage(cfg));
+
+            // --- D. 與整列火車總長度完全匹配的弧形中央火車站與大月台 ---
+            const stationGroup = new THREE.Group();
+            const platformArcSpan = 0.98;
+            const platformInnerR = state.trackRadius - 0.86;
+            const platformOuterR = state.trackRadius - 0.27;
+            const platformHeight = 0.165;
+
+            const platShape = new THREE.Shape();
+            const startArc = -platformArcSpan * 0.5;
+            const arcSegs = 40;
+            for (let i = 0; i <= arcSegs; i++) {
+                const a = startArc + (i / arcSegs) * platformArcSpan;
+                const px = Math.sin(a) * platformOuterR;
+                const py = Math.cos(a) * platformOuterR;
+                if (i === 0) platShape.moveTo(px, py);
+                else platShape.lineTo(px, py);
+            }
+            for (let i = arcSegs; i >= 0; i--) {
+                const a = startArc + (i / arcSegs) * platformArcSpan;
+                const px = Math.sin(a) * platformInnerR;
+                const py = Math.cos(a) * platformInnerR;
+                platShape.lineTo(px, py);
+            }
+            platShape.closePath();
+
+            const platExtrudeGeo = new THREE.ExtrudeGeometry(platShape, {
+                depth: platformHeight,
+                bevelEnabled: true,
+                bevelSegments: 2,
+                steps: 1,
+                bevelSize: 0.012,
+                bevelThickness: 0.01
+            });
+            platExtrudeGeo.rotateX(Math.PI / 2);
+
+            const platformMesh = new THREE.Mesh(
+                platExtrudeGeo,
+                new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.80 })
+            );
+            platformMesh.position.y = platformHeight;
+            platformMesh.castShadow = true;
+            platformMesh.receiveShadow = true;
+            stationGroup.add(platformMesh);
+
+            // 沿著弧形月台邊緣鋪設黃色安全警示線
+            const safetyArcSegs = 44;
+            for (let i = 0; i < safetyArcSegs; i++) {
+                const a = startArc + ((i + 0.5) / safetyArcSegs) * (platformArcSpan - 0.04);
+                const rLine = platformOuterR - 0.045;
+                const seg = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.11, 0.01, 0.035),
+                    new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+                );
+                seg.position.set(Math.sin(a) * rLine, platformHeight + 0.012, Math.cos(a) * rLine);
+                seg.rotation.y = a;
+                stationGroup.add(seg);
+            }
+
+            // 宏偉歐式中央火車站主體建築
+            const stationBuilding = new THREE.Group();
+            const buildingR = platformInnerR - 0.14;
+            stationBuilding.position.set(0, 0, buildingR);
+
+            const centralHall = new THREE.Mesh(
+                new THREE.BoxGeometry(0.96, 0.68, 0.48),
+                new THREE.MeshStandardMaterial({ color: 0xffe4e6, roughness: 0.72 })
+            );
+            centralHall.position.set(0, 0.34, 0);
+            centralHall.castShadow = true;
+            stationBuilding.add(centralHall);
+
+            const clockTower = new THREE.Mesh(
+                new THREE.BoxGeometry(0.42, 0.44, 0.42),
+                new THREE.MeshStandardMaterial({ color: 0xfecdd3, roughness: 0.70 })
+            );
+            clockTower.position.set(0, 0.88, 0);
+            clockTower.castShadow = true;
+            stationBuilding.add(clockTower);
+
+            const towerSpire = new THREE.Mesh(
+                new THREE.ConeGeometry(0.32, 0.38, 4),
+                new THREE.MeshStandardMaterial({
+                    map: crimsonRoofTex.map,
+                    bumpMap: crimsonRoofTex.bumpMap,
+                    bumpScale: 0.025,
+                    roughness: 0.58
+                })
+            );
+            towerSpire.rotation.y = Math.PI / 4;
+            towerSpire.position.set(0, 1.28, 0);
+            stationBuilding.add(towerSpire);
+
+            // 面向月台(+0.215)與面向小鎮(-0.215)的雙面即時系統時間車站大鐘
             [-0.215, 0.215].forEach(cz => {
-                const rim = new THREE.Mesh(
-                    new THREE.TorusGeometry(0.11, 0.015, 8, 20),
-                    new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.85, roughness: 0.2 })
-                );
-                rim.position.set(0, 0.90, cz);
-                stationBuilding.add(rim);
-
-                const face = new THREE.Mesh(
-                    new THREE.CylinderGeometry(0.105, 0.105, 0.02, 18),
-                    new THREE.MeshBasicMaterial({ color: 0xffffff })
-                );
-                face.rotation.x = Math.PI / 2;
-                face.position.set(0, 0.90, cz);
-                stationBuilding.add(face);
-
-                const dirSign = Math.sign(cz);
-                const stationHands = createClockHandsGroup(0.105, dirSign);
-                stationHands.position.set(0, 0.90, cz + dirSign * 0.012);
-                stationBuilding.add(stationHands);
+                const stClock = createRealTimeClock(0.115, Math.sign(cz));
+                stClock.position.set(0, 0.90, cz);
+                stationBuilding.add(stClock);
             });
 
-            // 2. 左右對稱候車翼樓（延伸車站氣勢）
-<!-- ... existing code ... -->
-            // 將弧形車站中心對準島嶼圓心，旋轉至正北方 (stationCenterAngle = 1.5 * PI)
+            // 左右對稱候車翼樓
+            const wingRoofMat = new THREE.MeshStandardMaterial({
+                map: crimsonRoofTex.map,
+                bumpMap: crimsonRoofTex.bumpMap,
+                bumpScale: 0.025,
+                roughness: 0.6
+            });
+            [-0.86, 0.86].forEach(wx => {
+                const wing = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.76, 0.48, 0.40),
+                    new THREE.MeshStandardMaterial({ color: 0xffedd5, roughness: 0.74 })
+                );
+                wing.position.set(wx, 0.24, 0.02);
+                wing.castShadow = true;
+                stationBuilding.add(wing);
+
+                const wingRoof = new THREE.Mesh(
+                    new THREE.ConeGeometry(0.46, 0.26, 4),
+                    wingRoofMat
+                );
+                wingRoof.scale.set(1.22, 1, 0.68);
+                wingRoof.rotation.y = Math.PI / 4;
+                wingRoof.position.set(wx, 0.60, 0.02);
+                wingRoof.castShadow = true;
+                stationBuilding.add(wingRoof);
+
+                [-0.18, 0.18].forEach(subX => {
+                    const win = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.22, 0.42), warmWinMat);
+                    win.position.set(wx + subX, 0.26, 0.02);
+                    stationBuilding.add(win);
+                });
+            });
+
+            [-0.26, 0, 0.26].forEach(cx => {
+                const hallWin = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.30, 0.50), warmWinMat);
+                hallWin.position.set(cx, 0.34, 0);
+                stationBuilding.add(hallWin);
+            });
+
+            stationGroup.add(stationBuilding);
+
+            // 沿著弧形大月台搭建與軌道平行的弧形遮雨棚、立柱、長椅與站名牌
+            const canopySegs = 22;
+            const canopyArcSpan = 0.86;
+            const canopyR = (platformInnerR + platformOuterR) * 0.5 + 0.04;
+            const canopyMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.55, roughness: 0.35 });
+            const postMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7 });
+
+            for (let i = 0; i < canopySegs; i++) {
+                const a = -canopyArcSpan * 0.5 + ((i + 0.5) / canopySegs) * canopyArcSpan;
+                const segLen = (canopyArcSpan / canopySegs) * canopyR + 0.02;
+                const roofSeg = new THREE.Mesh(
+                    new THREE.BoxGeometry(segLen, 0.028, 0.48),
+                    canopyMat
+                );
+                roofSeg.position.set(Math.sin(a) * canopyR, platformHeight + 0.39, Math.cos(a) * canopyR);
+                roofSeg.rotation.y = a;
+                roofSeg.rotation.x = -0.07;
+                roofSeg.castShadow = true;
+                stationGroup.add(roofSeg);
+
+                if (i % 3 === 1) {
+                    [-0.16, 0.16].forEach(rOff => {
+                        const rPost = canopyR + rOff;
+                        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.015, 0.39, 8), postMat);
+                        post.position.set(Math.sin(a) * rPost, platformHeight + 0.195, Math.cos(a) * rPost);
+                        stationGroup.add(post);
+                    });
+                }
+            }
+
+            [-0.36, -0.20, -0.06, 0.08, 0.22, 0.36].forEach((bAng, bIdx) => {
+                const rBench = platformInnerR + 0.16;
+                const bench = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.28, 0.065, 0.10),
+                    new THREE.MeshStandardMaterial({ color: 0x92400e })
+                );
+                bench.position.set(Math.sin(bAng) * rBench, platformHeight + 0.04, Math.cos(bAng) * rBench);
+                bench.rotation.y = bAng;
+                stationGroup.add(bench);
+
+                if (bIdx === 1 || bIdx === 4) {
+                    const sign = new THREE.Mesh(
+                        new THREE.BoxGeometry(0.36, 0.11, 0.025),
+                        new THREE.MeshStandardMaterial({ color: 0x1d4ed8 })
+                    );
+                    sign.position.set(Math.sin(bAng) * (canopyR + 0.06), platformHeight + 0.31, Math.cos(bAng) * (canopyR + 0.06));
+                    sign.rotation.y = bAng;
+                    stationGroup.add(sign);
+                }
+            });
+
+            // 月台復古行李堆
+            const lugAng = 0.15;
+            const lugR = platformInnerR + 0.26;
+            const luggage1 = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.07), new THREE.MeshStandardMaterial({ color: 0xb45309 }));
+            luggage1.position.set(Math.sin(lugAng) * lugR, platformHeight + 0.045, Math.cos(lugAng) * lugR);
+            luggage1.rotation.y = lugAng;
+            stationGroup.add(luggage1);
+
+            const luggage2 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.06), new THREE.MeshStandardMaterial({ color: 0x991b1b }));
+            luggage2.position.set(Math.sin(lugAng) * lugR, platformHeight + 0.11, Math.cos(lugAng) * lugR);
+            luggage2.rotation.y = lugAng + 0.2;
+            stationGroup.add(luggage2);
+
+            // 在弧形月台對應 4 節客車廂車門的沿線配置 8 位上下車旅客
+            boardingTravelers = [];
+            const travelerColors = [0xdc2626, 0x2563eb, 0xd97706, 0x059669, 0x7c3aed, 0xdb2777, 0x0284c7, 0xea580c];
+            const doorArcAngles = [-0.36, -0.25, -0.19, -0.08, -0.02, 0.09, 0.15, 0.26];
+            doorArcAngles.forEach((tAng, idx) => {
+                const traveler = new THREE.Group();
+                const body = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.018, 0.024, 0.075, 10),
+                    new THREE.MeshStandardMaterial({ color: travelerColors[idx % travelerColors.length] })
+                );
+                body.position.y = 0.038;
+                traveler.add(body);
+
+                const head = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.017, 10, 10),
+                    new THREE.MeshStandardMaterial({ color: 0xfde68a })
+                );
+                head.position.y = 0.088;
+                traveler.add(head);
+
+                const waitR = platformInnerR + 0.24;
+                const boardR = state.trackRadius - 0.14;
+                const isBoarding = (idx % 2 === 0);
+                const initR = isBoarding ? waitR : boardR;
+
+                traveler.position.set(Math.sin(tAng) * initR, platformHeight + 0.01, Math.cos(tAng) * initR);
+                traveler.rotation.y = tAng;
+                stationGroup.add(traveler);
+
+                boardingTravelers.push({
+                    mesh: traveler,
+                    arcAngle: tAng,
+                    waitR,
+                    boardR,
+                    isBoarding,
+                    phaseOffset: (idx % 4) * 0.16
+                });
+            });
+
             stationGroup.position.set(0, 0, 0);
             stationGroup.rotation.y = Math.PI;
             townGroup.add(stationGroup);
 
-            // 建立精緻時鐘刻度盤與動態時針、分針、秒針的輔助函式
-            function createClockHandsGroup(radius, zDir) {
-                const clockGroup = new THREE.Group();
-                const tickMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
-                const secondMat = new THREE.MeshBasicMaterial({ color: 0xdc2626 });
-
-                // 12 小時刻度線
-                for (let h = 0; h < 12; h++) {
-                    const ang = (h / 12) * Math.PI * 2;
-                    const isQuarter = (h % 3 === 0);
-                    const tickLen = isQuarter ? radius * 0.20 : radius * 0.12;
-                    const tickW = isQuarter ? 0.008 : 0.005;
-                    const tick = new THREE.Mesh(new THREE.BoxGeometry(tickW, tickLen, 0.003), tickMat);
-                    const dist = radius * 0.80;
-                    tick.position.set(Math.sin(ang) * dist, Math.cos(ang) * dist, zDir * 0.002);
-                    tick.rotation.z = -ang;
-                    clockGroup.add(tick);
-                }
-
-                // 時針軸心
-                const hourPivot = new THREE.Group();
-                const hourHand = new THREE.Mesh(
-                    new THREE.BoxGeometry(0.011, radius * 0.52, 0.004),
-                    tickMat
+            // 沿著東西向與南北向大道整齊設置暖光復古路燈
+            const lampLocations = [
+                [-0.32, -1.05], [0.32, -1.05],
+                [-1.05, 0.32], [1.05, 0.32],
+                [-0.32, 1.15], [0.32, 1.15],
+                [-2.45, -0.32], [2.45, 0.32],
+                [-0.32, 2.65], [0.32, 2.65]
+            ];
+            lampLocations.forEach(([lx, lz]) => {
+                const lamp = new THREE.Group();
+                const pole = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.012, 0.018, 0.38, 8),
+                    new THREE.MeshStandardMaterial({ color: 0x18181b, metalness: 0.7 })
                 );
-                hourHand.position.set(0, radius * 0.22, zDir * 0.004);
-                hourPivot.add(hourHand);
-                clockGroup.add(hourPivot);
+                pole.position.y = 0.19;
+                lamp.add(pole);
 
-                // 分針軸心
-                const minutePivot = new THREE.Group();
-                const minuteHand = new THREE.Mesh(
-                    new THREE.BoxGeometry(0.007, radius * 0.74, 0.004),
-                    tickMat
+                const bulb = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.032, 10, 10),
+                    new THREE.MeshBasicMaterial({ color: 0xfef08a })
                 );
-                minuteHand.position.set(0, radius * 0.32, zDir * 0.006);
-                minutePivot.add(minuteHand);
-                clockGroup.add(minutePivot);
+                bulb.position.y = 0.40;
+                lamp.add(bulb);
 
-                // 秒針軸心
-                const secondPivot = new THREE.Group();
-                const secondHand = new THREE.Mesh(
-                    new THREE.BoxGeometry(0.0035, radius * 0.80, 0.004),
-                    secondMat
+                lamp.position.set(lx, 0, lz);
+                townGroup.add(lamp);
+            });
+
+            // --- E. 小鎮綠地公園與環繞松樹林 ---
+            function createPineTree(x, z, scale = 1) {
+                const tree = new THREE.Group();
+                const trunk = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.04 * scale, 0.06 * scale, 0.22 * scale, 8),
+                    new THREE.MeshStandardMaterial({ color: 0x5d4037, roughness: 0.9 })
                 );
-                secondHand.position.set(0, radius * 0.34, zDir * 0.008);
-                secondPivot.add(secondHand);
-                clockGroup.add(secondPivot);
+                trunk.position.y = 0.11 * scale;
+                trunk.castShadow = true;
+                tree.add(trunk);
 
-                // 中央金色軸蓋
-                const cap = new THREE.Mesh(
-                    new THREE.CylinderGeometry(0.010, 0.010, 0.010, 10),
-                    goldMat
-                );
-                cap.rotation.x = Math.PI / 2;
-                cap.position.z = zDir * 0.008;
-                clockGroup.add(cap);
-
-                realTimeClocks.push({
-                    hourPivot,
-                    minutePivot,
-                    secondPivot,
-                    zDir
+                const foliageMat = new THREE.MeshStandardMaterial({
+                    color: 0x1b5e20,
+                    roughness: 0.85,
+                    flatShading: true
+                });
+                [0.28, 0.46, 0.62].forEach((yOff, idx) => {
+                    const radius = (0.28 - idx * 0.055) * scale;
+                    const height = (0.34 - idx * 0.04) * scale;
+                    const cone = new THREE.Mesh(new THREE.ConeGeometry(radius, height, 7), foliageMat);
+                    cone.position.y = yOff * scale;
+                    cone.castShadow = true;
+                    tree.add(cone);
                 });
 
-                return clockGroup;
+                tree.position.set(x, 0, z);
+                townGroup.add(tree);
             }
 
-            // 沿著東西向與南北向大道整齊設置暖光復古路燈（避開北方中央車站建築）
-<!-- ... existing code ... -->
-            // 4. 更新煙霧粒子與平交道動態柵欄號誌
+            const treeSpots = [
+                [-3.25, -1.65, 0.95], [-3.35, -0.15, 0.82], [-2.95, 2.25, 1.05],
+                [-1.65, 2.85, 0.90], [1.65, 2.85, 0.98], [2.85, 2.15, 0.85],
+                [3.15, -1.75, 1.02], [2.65, -2.25, 0.88], [-1.15, -2.95, 0.85],
+                [1.35, -2.75, 0.92], [-3.45, 1.15, 0.78], [3.45, 1.15, 0.80]
+            ];
+            treeSpots.forEach(([tx, tz, sc]) => createPineTree(tx, tz, sc));
+
+            // --- F. 軌道內側木柵欄 ---
+            const fencePostCount = 72;
+            const fenceRadius = state.trackRadius - 0.44;
+            const fenceMat = new THREE.MeshStandardMaterial({ color: 0x8d6e63, roughness: 0.9 });
+            for (let i = 0; i < fencePostCount; i++) {
+                const ang = (i / fencePostCount) * Math.PI * 2;
+                const deg = (THREE.MathUtils.radToDeg(ang) + 360) % 360;
+                if (
+                    deg < 14 || deg > 346 ||
+                    (deg > 76 && deg < 104) ||
+                    (deg > 166 && deg < 194) ||
+                    (deg > 238 && deg < 302)
+                ) continue;
+
+                const post = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.14, 0.03), fenceMat);
+                post.position.set(Math.cos(ang) * fenceRadius, 0.07, Math.sin(ang) * fenceRadius);
+                post.rotation.y = -ang;
+                townGroup.add(post);
+
+                const railBar = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.02, 0.38), fenceMat);
+                railBar.position.set(Math.cos(ang) * fenceRadius, 0.10, Math.sin(ang) * fenceRadius);
+                railBar.rotation.y = -ang;
+                townGroup.add(railBar);
+            }
+        }
+
+        // ==========================================
+        // 3.5 建構三處動態平交道與自動升降柵欄號誌
+        // ==========================================
+        function buildLevelCrossings() {
+            levelCrossings = [];
+            const R = state.trackRadius;
+
+            const crossingConfigs = [
+                { angle: 0, name: '東側平交道' },
+                { angle: Math.PI * 0.5, name: '南側平交道' },
+                { angle: Math.PI, name: '西側平交道' }
+            ];
+
+            const woodDeckMat = new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.85 });
+            const metalPostMat = new THREE.MeshStandardMaterial({ color: 0x374151, metalness: 0.7, roughness: 0.3 });
+            const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 });
+            const redStripeMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4 });
+            const weightMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.6, roughness: 0.3 });
+
+            crossingConfigs.forEach(cfg => {
+                const crossingGroup = new THREE.Group();
+                crossingGroup.position.set(
+                    Math.cos(cfg.angle) * R,
+                    0.225,
+                    Math.sin(cfg.angle) * R
+                );
+                crossingGroup.rotation.y = -cfg.angle;
+                islandGroup.add(crossingGroup);
+
+                const deck = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.122, 0.52), woodDeckMat);
+                deck.position.set(0, 0.061, 0);
+                deck.receiveShadow = true;
+                crossingGroup.add(deck);
+
+                [-0.26, 0.26].forEach(zEdge => {
+                    const edge = new THREE.Mesh(new THREE.BoxGeometry(0.70, 0.126, 0.03), weightMat);
+                    edge.position.set(0, 0.063, zEdge);
+                    crossingGroup.add(edge);
+                });
+
+                const gatePivots = [];
+                const signalLights = [];
+
+                [-0.46, 0.46].forEach((sideX, idx) => {
+                    const sideZ = idx === 0 ? -0.32 : 0.32;
+                    const gateDir = idx === 0 ? 1 : -1;
+
+                    const signalUnit = new THREE.Group();
+                    signalUnit.position.set(sideX, 0, sideZ);
+                    crossingGroup.add(signalUnit);
+
+                    const baseBox = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.14, 0.10), metalPostMat);
+                    baseBox.position.y = 0.07;
+                    signalUnit.add(baseBox);
+
+                    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.02, 0.54, 10), whiteMat);
+                    post.position.y = 0.27;
+                    post.castShadow = true;
+                    signalUnit.add(post);
+
+                    const cross1 = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.18, 0.032), whiteMat);
+                    cross1.position.set(0, 0.48, 0);
+                    cross1.rotation.x = Math.PI / 4;
+                    signalUnit.add(cross1);
+
+                    const cross2 = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.18, 0.032), whiteMat);
+                    cross2.position.set(0, 0.48, 0);
+                    cross2.rotation.x = -Math.PI / 4;
+                    signalUnit.add(cross2);
+
+                    const lightBackplate = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.07, 0.16), metalPostMat);
+                    lightBackplate.position.set(0, 0.35, 0);
+                    signalUnit.add(lightBackplate);
+
+                    [-0.045, 0.045].forEach((lz, lIdx) => {
+                        const lampMat = new THREE.MeshBasicMaterial({ color: 0x450a0a });
+                        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 10), lampMat);
+                        lamp.position.set(0, 0.35, lz);
+                        signalUnit.add(lamp);
+                        signalLights.push({ mat: lampMat, phase: lIdx });
+                    });
+
+                    const pivot = new THREE.Group();
+                    pivot.position.set(0, 0.17, 0);
+                    signalUnit.add(pivot);
+
+                    const counterWeight = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 0.11), weightMat);
+                    counterWeight.position.set(0, 0, -gateDir * 0.07);
+                    pivot.add(counterWeight);
+
+                    const segCount = 6;
+                    const segLen = 0.10;
+                    for (let s = 0; s < segCount; s++) {
+                        const segMesh = new THREE.Mesh(
+                            new THREE.BoxGeometry(0.022, 0.026, segLen),
+                            s % 2 === 0 ? redStripeMat : whiteMat
+                        );
+                        segMesh.position.set(0, 0, gateDir * (0.06 + s * segLen));
+                        segMesh.castShadow = true;
+                        pivot.add(segMesh);
+                    }
+
+                    const openAngle = gateDir * 1.38;
+                    pivot.rotation.x = openAngle;
+                    gatePivots.push({
+                        pivot,
+                        openAngle,
+                        closedAngle: 0,
+                        currentAngle: openAngle
+                    });
+                });
+
+                levelCrossings.push({
+                    angle: cfg.angle,
+                    gatePivots,
+                    signalLights,
+                    isActive: false
+                });
+            });
+        }
+
+        function updateLevelCrossings(dt, elapsedTime) {
+            function shortestAngleDiff(a, b) {
+                let diff = (a - b + Math.PI) % (Math.PI * 2) - Math.PI;
+                return diff < -Math.PI ? diff + Math.PI * 2 : diff;
+            }
+
+            levelCrossings.forEach(lc => {
+                const diffHead = shortestAngleDiff(lc.angle, state.trainAngle);
+                const isTrainApproaching = (diffHead > -0.58 && diffHead < 0.96);
+                lc.isActive = isTrainApproaching;
+
+                lc.gatePivots.forEach(g => {
+                    const target = isTrainApproaching ? g.closedAngle : g.openAngle;
+                    g.currentAngle += (target - g.currentAngle) * Math.min(1, dt * 4.5);
+                    g.pivot.rotation.x = g.currentAngle;
+                });
+
+                const blinkPhase = Math.floor(elapsedTime * 5) % 2;
+                lc.signalLights.forEach(light => {
+                    if (isTrainApproaching) {
+                        const isOn = (light.phase === blinkPhase);
+                        light.mat.color.setHex(isOn ? 0xff1e1e : 0x450a0a);
+                    } else {
+                        light.mat.color.setHex(0x450a0a);
+                    }
+                });
+            });
+        }
+
+        // 鋪設高精細度立體碎石道碴、密集木質枕木、鋼軌扣件與雙軌金屬鐵軌
+        function buildCircularTrack() {
+            const trackGroup = new THREE.Group();
+            const R = state.trackRadius;
+            const halfGauge = state.trackGauge * 0.5;
+
+            const ballastRing = new THREE.Mesh(
+                new THREE.CylinderGeometry(R + 0.34, R + 0.40, 0.06, 96, 1, true),
+                new THREE.MeshStandardMaterial({ color: 0x6b635b, roughness: 0.95, side: THREE.DoubleSide })
+            );
+            ballastRing.position.y = 0.255;
+            trackGroup.add(ballastRing);
+
+            const ballastTop = new THREE.Mesh(
+                new THREE.RingGeometry(R - 0.34, R + 0.34, 96),
+                new THREE.MeshStandardMaterial({ color: 0x78716c, roughness: 0.95 })
+            );
+            ballastTop.rotateX(-Math.PI / 2);
+            ballastTop.position.y = 0.285;
+            ballastTop.receiveShadow = true;
+            trackGroup.add(ballastTop);
+
+            const sleeperCount = 110;
+            const sleeperGeo = new THREE.BoxGeometry(0.46, 0.038, 0.085);
+            const sleeperMat = new THREE.MeshStandardMaterial({ color: 0x4a3222, roughness: 0.88 });
+            const spikeGeo = new THREE.BoxGeometry(0.032, 0.018, 0.045);
+            const spikeMat = new THREE.MeshStandardMaterial({ color: 0x27272a, metalness: 0.8, roughness: 0.3 });
+
+            for (let i = 0; i < sleeperCount; i++) {
+                const angle = (i / sleeperCount) * Math.PI * 2;
+                const cosA = Math.cos(angle);
+                const sinA = Math.sin(angle);
+
+                const sleeper = new THREE.Mesh(sleeperGeo, sleeperMat);
+                sleeper.position.set(cosA * R, 0.302, sinA * R);
+                sleeper.rotation.y = -angle;
+                sleeper.castShadow = true;
+                sleeper.receiveShadow = true;
+                trackGroup.add(sleeper);
+
+                [-halfGauge, halfGauge].forEach(offset => {
+                    const rPos = R + offset;
+                    const plate = new THREE.Mesh(spikeGeo, spikeMat);
+                    plate.position.set(cosA * rPos, 0.324, sinA * rPos);
+                    plate.rotation.y = -angle;
+                    trackGroup.add(plate);
+                });
+            }
+
+            const railMat = new THREE.MeshStandardMaterial({
+                color: 0xe4e4e7,
+                metalness: 0.9,
+                roughness: 0.18
+            });
+            const railWebMat = new THREE.MeshStandardMaterial({
+                color: 0x713f12,
+                metalness: 0.6,
+                roughness: 0.5
+            });
+
+            [R - halfGauge, R + halfGauge].forEach(radius => {
+                const webGeo = new THREE.TorusGeometry(radius, 0.016, 6, 140);
+                webGeo.rotateX(Math.PI / 2);
+                const web = new THREE.Mesh(webGeo, railWebMat);
+                web.position.y = 0.334;
+                trackGroup.add(web);
+
+                const headGeo = new THREE.TorusGeometry(radius, 0.019, 8, 140);
+                headGeo.rotateX(Math.PI / 2);
+                const head = new THREE.Mesh(headGeo, railMat);
+                head.position.y = 0.352;
+                head.castShadow = true;
+                trackGroup.add(head);
+            });
+
+            islandGroup.add(trackGroup);
+        }
+
+        // ==========================================
+        // 4. 精緻微縮比例 3D 蒸汽火車頭與四節客車廂建構
+        // ==========================================
+        function buildSteamTrain() {
+            trainAssembly = new THREE.Group();
+            const trainScale = 0.62;
+            trainAssembly.scale.set(trainScale, trainScale, trainScale);
+            islandGroup.add(trainAssembly);
+
+            const blackSteel = new THREE.MeshStandardMaterial({ color: 0x18181b, metalness: 0.72, roughness: 0.28 });
+            const crimsonRed = new THREE.MeshStandardMaterial({ color: 0xb91c1c, metalness: 0.4, roughness: 0.35 });
+            const brassGold = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.9, roughness: 0.18 });
+            const copperTrim = new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.85, roughness: 0.22 });
+            const darkWood = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.7 });
+            const forestGreen = new THREE.MeshStandardMaterial({ color: 0x14532d, metalness: 0.25, roughness: 0.5 });
+            const velvetSeat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.8 });
+            const glassMaterial = new THREE.MeshPhysicalMaterial({
+                color: 0xe0f2fe,
+                transparent: true,
+                opacity: 0.34,
+                roughness: 0.08,
+                metalness: 0.1,
+                reflectivity: 0.9
+            });
+            const headlightGlow = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
+
+            function createMiniaturePerson(coatColor, hatColor = null) {
+                const person = new THREE.Group();
+                const torso = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.024, 0.030, 0.095, 10),
+                    new THREE.MeshStandardMaterial({ color: coatColor, roughness: 0.7 })
+                );
+                torso.position.y = 0.048;
+                person.add(torso);
+
+                const head = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.022, 10, 10),
+                    new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.6 })
+                );
+                head.position.y = 0.112;
+                person.add(head);
+
+                if (hatColor !== null) {
+                    const hatBrim = new THREE.Mesh(
+                        new THREE.CylinderGeometry(0.032, 0.032, 0.006, 10),
+                        new THREE.MeshStandardMaterial({ color: hatColor })
+                    );
+                    hatBrim.position.y = 0.128;
+                    person.add(hatBrim);
+
+                    const hatTop = new THREE.Mesh(
+                        new THREE.CylinderGeometry(0.020, 0.022, 0.024, 10),
+                        new THREE.MeshStandardMaterial({ color: hatColor })
+                    );
+                    hatTop.position.y = 0.140;
+                    person.add(hatTop);
+                }
+                return person;
+            }
+
+            // --- A. 高精細度蒸汽火車頭 ---
+            locomotiveGroup = new THREE.Group();
+
+            const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.10, 1.42), crimsonRed);
+            chassis.position.set(0, 0.19, 0);
+            chassis.castShadow = true;
+            locomotiveGroup.add(chassis);
+
+            const bufferBeam = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 0.06), crimsonRed);
+            bufferBeam.position.set(0, 0.19, 0.72);
+            locomotiveGroup.add(bufferBeam);
+
+            [-0.13, 0.13].forEach(bx => {
+                const buf = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.025, 0.07, 12), blackSteel);
+                buf.rotation.x = Math.PI / 2;
+                buf.position.set(bx, 0.19, 0.77);
+                locomotiveGroup.add(buf);
+            });
+
+            const cowcatcher = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.24, 4), crimsonRed);
+            cowcatcher.rotation.x = Math.PI / 2;
+            cowcatcher.rotation.y = Math.PI / 4;
+            cowcatcher.position.set(0, 0.12, 0.80);
+            locomotiveGroup.add(cowcatcher);
+
+            const boiler = new THREE.Mesh(new THREE.CylinderGeometry(0.195, 0.195, 0.88, 24), blackSteel);
+            boiler.rotation.x = Math.PI / 2;
+            boiler.position.set(0, 0.42, 0.22);
+            boiler.castShadow = true;
+            locomotiveGroup.add(boiler);
+
+            const smokeboxDoor = new THREE.Mesh(new THREE.SphereGeometry(0.19, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.35), blackSteel);
+            smokeboxDoor.rotation.x = Math.PI / 2;
+            smokeboxDoor.position.set(0, 0.42, 0.62);
+            locomotiveGroup.add(smokeboxDoor);
+
+            const doorLatch = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.008, 6, 12), brassGold);
+            doorLatch.position.set(0, 0.42, 0.805);
+            locomotiveGroup.add(doorLatch);
+
+            [-0.12, 0.08, 0.30, 0.54].forEach(zPos => {
+                const band = new THREE.Mesh(new THREE.TorusGeometry(0.198, 0.01, 8, 28), brassGold);
+                band.position.set(0, 0.42, zPos);
+                locomotiveGroup.add(band);
+            });
+
+            [-0.21, 0.21].forEach(rx => {
+                const walkway = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.02, 0.92), blackSteel);
+                walkway.position.set(rx, 0.29, 0.20);
+                locomotiveGroup.add(walkway);
+
+                const handrail = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.86, 8), brassGold);
+                handrail.rotation.x = Math.PI / 2;
+                handrail.position.set(rx * 0.95, 0.46, 0.22);
+                locomotiveGroup.add(handrail);
+            });
+
+            const stackBase = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.068, 0.24, 16), blackSteel);
+            stackBase.position.set(0, 0.68, 0.50);
+            stackBase.castShadow = true;
+            locomotiveGroup.add(stackBase);
+
+            const stackRim = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.052, 0.09, 16), copperTrim);
+            stackRim.position.set(0, 0.81, 0.50);
+            locomotiveGroup.add(stackRim);
+
+            const steamDome = new THREE.Mesh(new THREE.SphereGeometry(0.095, 16, 12), brassGold);
+            steamDome.scale.set(1, 1.15, 1);
+            steamDome.position.set(0, 0.61, 0.20);
+            locomotiveGroup.add(steamDome);
+
+            const sandDome = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.085, 0.11, 14), blackSteel);
+            sandDome.position.set(0, 0.61, -0.02);
+            locomotiveGroup.add(sandDome);
+
+            const whistleBell = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.09, 8), brassGold);
+            whistleBell.position.set(0.07, 0.63, -0.14);
+            locomotiveGroup.add(whistleBell);
+
+            const lampHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.062, 0.09, 14), brassGold);
+            lampHousing.rotation.x = Math.PI / 2;
+            lampHousing.position.set(0, 0.63, 0.63);
+            locomotiveGroup.add(lampHousing);
+
+            const lampLens = new THREE.Mesh(new THREE.CircleGeometry(0.052, 14), headlightGlow);
+            lampLens.position.set(0, 0.63, 0.677);
+            locomotiveGroup.add(lampLens);
+
+            const headSpot = new THREE.SpotLight(0xfef08a, 1.4, 4.5, Math.PI * 0.22, 0.6, 1.2);
+            headSpot.position.set(0, 0.63, 0.70);
+            headSpot.target.position.set(0, 0.1, 2.2);
+            locomotiveGroup.add(headSpot);
+            locomotiveGroup.add(headSpot.target);
+
+            const cabFloor = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.04, 0.44), darkWood);
+            cabFloor.position.set(0, 0.25, -0.44);
+            locomotiveGroup.add(cabFloor);
+
+            const cabFrontWall = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.44, 0.04), darkWood);
+            cabFrontWall.position.set(0, 0.47, -0.24);
+            locomotiveGroup.add(cabFrontWall);
+
+            const fireboxGlow = new THREE.Mesh(
+                new THREE.CircleGeometry(0.048, 12),
+                new THREE.MeshBasicMaterial({ color: 0xf97316 })
+            );
+            fireboxGlow.rotation.y = Math.PI;
+            fireboxGlow.position.set(0, 0.36, -0.262);
+            locomotiveGroup.add(fireboxGlow);
+
+            [-0.21, 0.21].forEach(sx => {
+                const lowerSide = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.20, 0.44), darkWood);
+                lowerSide.position.set(sx, 0.35, -0.44);
+                locomotiveGroup.add(lowerSide);
+
+                [-0.25, -0.63].forEach(pz => {
+                    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.24, 0.04), darkWood);
+                    pillar.position.set(sx, 0.57, pz);
+                    locomotiveGroup.add(pillar);
+                });
+
+                const cabGlass = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.22, 0.34), glassMaterial);
+                cabGlass.position.set(sx, 0.57, -0.44);
+                locomotiveGroup.add(cabGlass);
+            });
+
+            const engineer = createMiniaturePerson(0x1e3a8a, 0x0f172a);
+            engineer.position.set(0.09, 0.27, -0.42);
+            locomotiveGroup.add(engineer);
+
+            const cabRoof = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.045, 0.56), crimsonRed);
+            cabRoof.position.set(0, 0.71, -0.45);
+            cabRoof.castShadow = true;
+            locomotiveGroup.add(cabRoof);
+
+            [-0.22, 0.22].forEach(cx => {
+                const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.24, 14), blackSteel);
+                cyl.rotation.x = Math.PI / 2;
+                cyl.position.set(cx, 0.16, 0.46);
+                locomotiveGroup.add(cyl);
+
+                const cylCap = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.078, 0.02, 14), brassGold);
+                cylCap.rotation.x = Math.PI / 2;
+                cylCap.position.set(cx, 0.16, 0.585);
+                locomotiveGroup.add(cylCap);
+            });
+
+            const wheelZPositions = [-0.28, 0.10];
+            wheelZPositions.forEach(wz => {
+                [-0.185, 0.185].forEach(wx => {
+                    const wheelGroup = new THREE.Group();
+                    const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.155, 0.035, 18), crimsonRed);
+                    tire.rotation.z = Math.PI / 2;
+                    wheelGroup.add(tire);
+
+                    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.014, 8, 20), brassGold);
+                    rim.rotation.y = Math.PI / 2;
+                    wheelGroup.add(rim);
+
+                    for (let s = 0; s < 3; s++) {
+                        const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.28, 0.022), blackSteel);
+                        spoke.rotation.x = (s * Math.PI) / 3;
+                        wheelGroup.add(spoke);
+                    }
+
+                    wheelGroup.position.set(wx, 0.155, wz);
+                    locomotiveGroup.add(wheelGroup);
+                    drivingWheels.push(wheelGroup);
+                });
+            });
+
+            [-0.18, 0.18].forEach(wx => {
+                const frontWheel = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.03, 14), blackSteel);
+                frontWheel.rotation.z = Math.PI / 2;
+                frontWheel.position.set(wx, 0.095, 0.56);
+                locomotiveGroup.add(frontWheel);
+                drivingWheels.push(frontWheel);
+            });
+
+            [-0.215, 0.215].forEach((rx, idx) => {
+                const mainRod = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.028, 0.44), brassGold);
+                mainRod.position.set(rx, 0.155, -0.09);
+                locomotiveGroup.add(mainRod);
+
+                const pistonRod = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.34, 8), brassGold);
+                pistonRod.rotation.x = Math.PI / 2;
+                pistonRod.position.set(rx, 0.155, 0.28);
+                locomotiveGroup.add(pistonRod);
+
+                connectingRods.push({ mesh: mainRod, baseX: rx, baseY: 0.155, baseZ: -0.09, side: idx === 0 ? -1 : 1 });
+                connectingRods.push({ mesh: pistonRod, baseX: rx, baseY: 0.155, baseZ: 0.28, side: idx === 0 ? -1 : 1 });
+            });
+
+            // --- B. 煤水車 ---
+            tenderGroup = new THREE.Group();
+            const tenderChassis = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.09, 0.68), crimsonRed);
+            tenderChassis.position.y = 0.15;
+            tenderGroup.add(tenderChassis);
+
+            const tenderBody = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.30, 0.64), blackSteel);
+            tenderBody.position.y = 0.34;
+            tenderBody.castShadow = true;
+            tenderGroup.add(tenderBody);
+
+            const tenderTrim = new THREE.Mesh(new THREE.BoxGeometry(0.41, 0.02, 0.65), brassGold);
+            tenderTrim.position.y = 0.48;
+            tenderGroup.add(tenderTrim);
+
+            const coalHeap = new THREE.Mesh(
+                new THREE.DodecahedronGeometry(0.20, 1),
+                new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.95, flatShading: true })
+            );
+            coalHeap.scale.set(0.88, 0.55, 1.3);
+            coalHeap.position.y = 0.49;
+            tenderGroup.add(coalHeap);
+
+            [-0.19, 0.19].forEach(wz => {
+                [-0.18, 0.18].forEach(wx => {
+                    const w = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.03, 14), crimsonRed);
+                    w.rotation.z = Math.PI / 2;
+                    w.position.set(wx, 0.105, wz);
+                    tenderGroup.add(w);
+                    drivingWheels.push(w);
+                });
+            });
+
+            // --- C. 四節復古東方快車風格客車廂 ---
+            const passengerColors = [0xdc2626, 0x2563eb, 0xd97706, 0x7c3aed, 0x059669, 0xdb2777];
+
+            function createPassengerCoach(carIndex) {
+                const coach = new THREE.Group();
+                const coachChassis = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.09, 0.98), blackSteel);
+                coachChassis.position.y = 0.15;
+                coach.add(coachChassis);
+
+                const coupler = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.16, 8), blackSteel);
+                coupler.rotation.x = Math.PI / 2;
+                coupler.position.y = 0.15;
+                coach.add(coupler);
+
+                [-0.49, 0.49].forEach(gz => {
+                    const bellows = new THREE.Mesh(
+                        new THREE.BoxGeometry(0.20, 0.32, 0.05),
+                        new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.9 })
+                    );
+                    bellows.position.set(0, 0.36, gz);
+                    coach.add(bellows);
+                });
+
+                const floor = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.02, 0.90), darkWood);
+                floor.position.y = 0.20;
+                coach.add(floor);
+
+                const ceilingGlow = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.22, 0.012, 0.72),
+                    new THREE.MeshBasicMaterial({ color: 0xfef08a })
+                );
+                ceilingGlow.position.y = 0.555;
+                coach.add(ceilingGlow);
+
+                const seatZPositions = [-0.26, -0.09, 0.09, 0.26];
+                seatZPositions.forEach((sz, sIdx) => {
+                    [-0.11, 0.11].forEach((sx, sideIdx) => {
+                        const seatBase = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.05, 0.08), velvetSeat);
+                        seatBase.position.set(sx, 0.235, sz);
+                        coach.add(seatBase);
+
+                        const seatBack = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.11, 0.02), velvetSeat);
+                        seatBack.position.set(sx, 0.28, sz + (sIdx % 2 === 0 ? -0.032 : 0.032));
+                        coach.add(seatBack);
+
+                        if ((carIndex + sIdx + sideIdx) % 3 !== 0) {
+                            const coat = passengerColors[(carIndex * 3 + sIdx * 2 + sideIdx) % passengerColors.length];
+                            const hasHat = (sIdx + sideIdx) % 2 === 0;
+                            const passenger = createMiniaturePerson(coat, hasHat ? 0x451a03 : null);
+                            passenger.position.set(sx, 0.23, sz);
+                            passenger.rotation.y = sIdx % 2 === 0 ? 0 : Math.PI;
+                            coach.add(passenger);
+                        }
+                    });
+                });
+
+                [-0.20, 0.20].forEach(sx => {
+                    const lowerWall = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.16, 0.92), forestGreen);
+                    lowerWall.position.set(sx, 0.27, 0);
+                    lowerWall.castShadow = true;
+                    coach.add(lowerWall);
+
+                    const goldBelt = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.020, 0.924), brassGold);
+                    goldBelt.position.set(sx, 0.28, 0);
+                    coach.add(goldBelt);
+
+                    const upperHeader = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.07, 0.92), forestGreen);
+                    upperHeader.position.set(sx, 0.535, 0);
+                    coach.add(upperHeader);
+
+                    [-0.35, -0.20, 0.0, 0.20, 0.35].forEach(pz => {
+                        const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.16, 0.055), forestGreen);
+                        mullion.position.set(sx, 0.42, pz);
+                        coach.add(mullion);
+                    });
+
+                    const sideGlass = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.155, 0.68), glassMaterial);
+                    sideGlass.position.set(sx, 0.42, 0);
+                    coach.add(sideGlass);
+                });
+
+                [-0.455, 0.455].forEach(ez => {
+                    const endWall = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.38, 0.02), forestGreen);
+                    endWall.position.set(0, 0.38, ez);
+                    coach.add(endWall);
+                });
+
+                [-0.405, 0.405].forEach(doorZ => {
+                    [-0.202, 0.202].forEach(doorX => {
+                        const sideSign = Math.sign(doorX);
+                        const doorAssembly = new THREE.Group();
+                        doorAssembly.position.set(doorX, 0.365, doorZ);
+
+                        const doorLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.33, 0.095), darkWood);
+                        doorAssembly.add(doorLeaf);
+
+                        const doorGlass = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.11, 0.055), glassMaterial);
+                        doorGlass.position.set(0, 0.075, 0);
+                        doorAssembly.add(doorGlass);
+
+                        const handle = new THREE.Mesh(new THREE.SphereGeometry(0.009, 8, 8), brassGold);
+                        handle.position.set(sideSign * 0.015, -0.015, doorZ > 0 ? -0.028 : 0.028);
+                        doorAssembly.add(handle);
+
+                        coach.add(doorAssembly);
+                        coachDoors.push({
+                            mesh: doorAssembly,
+                            closedZ: doorZ,
+                            slideDir: doorZ > 0 ? -1 : 1
+                        });
+
+                        const stepBoard = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.014, 0.12), blackSteel);
+                        stepBoard.position.set(doorX + sideSign * 0.022, 0.16, doorZ);
+                        coach.add(stepBoard);
+
+                        const grabRail = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.26, 8), brassGold);
+                        grabRail.position.set(doorX + sideSign * 0.016, 0.34, doorZ + (doorZ > 0 ? 0.042 : -0.042));
+                        coach.add(grabRail);
+                    });
+                });
+
+                const mainRoof = new THREE.Mesh(new THREE.BoxGeometry(0.47, 0.05, 1.02), crimsonRed);
+                mainRoof.position.y = 0.59;
+                mainRoof.castShadow = true;
+                coach.add(mainRoof);
+
+                const clerestory = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.045, 0.84), darkWood);
+                clerestory.position.y = 0.635;
+                coach.add(clerestory);
+
+                [-0.32, -0.20, 0.20, 0.32].forEach(wz => {
+                    [-0.18, 0.18].forEach(wx => {
+                        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, 0.03, 12), crimsonRed);
+                        w.rotation.z = Math.PI / 2;
+                        w.position.set(wx, 0.10, wz);
+                        coach.add(w);
+                        drivingWheels.push(w);
+                    });
+                });
+                return coach;
+            }
+
+            passengerCars = [];
+            coachDoors = [];
+            for (let i = 0; i < 4; i++) {
+                const coach = createPassengerCoach(i);
+                passengerCars.push(coach);
+            }
+
+            trainAssembly.add(locomotiveGroup);
+            trainAssembly.add(tenderGroup);
+            passengerCars.forEach(coach => trainAssembly.add(coach));
+
+            updateTrainPositionsOnTrack(0);
+        }
+
+        function updateTrainPositionsOnTrack(baseAngle) {
+            const s = trainAssembly.scale.x;
+            const R = state.trackRadius / s;
+            const trackTopY = 0.365 / s;
+
+            function placeCarOnCircle(carGroup, angleOffset) {
+                const theta = baseAngle - angleOffset;
+                const x = Math.cos(theta) * R;
+                const z = Math.sin(theta) * R;
+                carGroup.position.set(x, trackTopY, z);
+                carGroup.rotation.y = -theta;
+            }
+
+            placeCarOnCircle(locomotiveGroup, 0);
+            placeCarOnCircle(tenderGroup, 0.165);
+            placeCarOnCircle(passengerCars[0], 0.325);
+            placeCarOnCircle(passengerCars[1], 0.495);
+            placeCarOnCircle(passengerCars[2], 0.665);
+            placeCarOnCircle(passengerCars[3], 0.835);
+        }
+
+        // ==========================================
+        // 5. 動態 3D 白色蒸汽煙霧粒子系統
+        // ==========================================
+        let smokeGroup;
+        let smokeSpawnTimer = 0;
+
+        function initSmokeSystem() {
+            smokeGroup = new THREE.Group();
+            islandGroup.add(smokeGroup);
+        }
+
+        function spawnSmokePuff(isWhistleBlast = false) {
+            const stackLocalPos = new THREE.Vector3(0, 0.86, 0.50);
+            locomotiveGroup.updateMatrixWorld();
+            const worldPos = stackLocalPos.applyMatrix4(locomotiveGroup.matrixWorld);
+            const localInIsland = islandGroup.worldToLocal(worldPos.clone());
+
+            const radius = isWhistleBlast ? (0.095 + Math.random() * 0.05) : (0.055 + Math.random() * 0.035);
+            const geo = new THREE.DodecahedronGeometry(radius, 1);
+            const mat = new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                transparent: true,
+                opacity: isWhistleBlast ? 0.92 : 0.78,
+                roughness: 1.0
+            });
+
+            const puff = new THREE.Mesh(geo, mat);
+            puff.position.copy(localInIsland);
+            puff.position.x += (Math.random() - 0.5) * 0.04;
+            puff.position.z += (Math.random() - 0.5) * 0.04;
+
+            smokeGroup.add(puff);
+            smokeParticles.push({
+                mesh: puff,
+                age: 0,
+                maxAge: isWhistleBlast ? 2.1 : 1.6,
+                vx: (Math.random() - 0.5) * 0.20,
+                vy: (isWhistleBlast ? 1.35 : 0.85) + Math.random() * 0.30,
+                vz: (Math.random() - 0.5) * 0.20
+            });
+        }
+
+        function updateSmokeParticles(dt) {
+            const speedFactor = Math.max(0.25, Math.abs(state.currentSpeed));
+            smokeSpawnTimer += dt * (2.6 + speedFactor * 4.5);
+            if (smokeSpawnTimer >= 1) {
+                smokeSpawnTimer = 0;
+                spawnSmokePuff(false);
+            }
+
+            for (let i = smokeParticles.length - 1; i >= 0; i--) {
+                const p = smokeParticles[i];
+                p.age += dt;
+                if (p.age >= p.maxAge) {
+                    smokeGroup.remove(p.mesh);
+                    p.mesh.geometry.dispose();
+                    p.mesh.material.dispose();
+                    smokeParticles.splice(i, 1);
+                    continue;
+                }
+
+                const progress = p.age / p.maxAge;
+                p.mesh.position.x += p.vx * dt;
+                p.mesh.position.y += p.vy * dt * (1 - progress * 0.45);
+                p.mesh.position.z += p.vz * dt;
+
+                const scale = 1 + progress * 2.2;
+                p.mesh.scale.set(scale, scale, scale);
+                p.mesh.material.opacity = (1 - progress) * 0.75;
+            }
+        }
+
+        // ==========================================
+        // 6. AR 相機、手機陀螺儀體感與 UI 互動事件
+        // ==========================================
+        async function toggleCameraAndSensors() {
+            if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+                try {
+                    const perm = await DeviceOrientationEvent.requestPermission();
+                    if (perm === 'granted') {
+                        enableGyroscope();
+                    }
+                } catch (err) {
+                    console.warn('陀螺儀權限請求略過:', err);
+                }
+            } else if ('DeviceOrientationEvent' in window) {
+                enableGyroscope();
+            }
+
+            if (!state.isCameraActive) {
+                if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+                    try {
+                        const stream = await navigator.mediaDevices.getUserMedia({
+                            video: { facingMode: { ideal: 'environment' } },
+                            audio: false
+                        });
+                        ui.video.srcObject = stream;
+                        ui.video.style.display = 'block';
+                        ui.fallbackBg.style.opacity = '0';
+                        state.isCameraActive = true;
+                        ui.btnArText.textContent = '關閉 AR 相機';
+                        ui.statusText.textContent = state.isGyroActive ? 'AR 相機 + 體感' : 'AR 相機啟動';
+                        showToast('已開啟實景相機！傾斜或移動手機可從各角度觀賞微縮火車');
+                    } catch (err) {
+                        showToast('無法存取相機（可能為桌面環境或未授權），已啟用體感與觸控環繞');
+                    }
+                } else {
+                    showToast('此瀏覽器不支援相機存取，請使用單指拖曳旋轉視角');
+                }
+            } else {
+                const stream = ui.video.srcObject;
+                if (stream) {
+                    stream.getTracks().forEach(t => t.stop());
+                }
+                ui.video.style.display = 'none';
+                ui.fallbackBg.style.opacity = '1';
+                state.isCameraActive = false;
+                ui.btnArText.textContent = '啟動相機/體感';
+                ui.statusText.textContent = state.isGyroActive ? '體感模式' : '模擬背景';
+                showToast('已切換回預設散景背景');
+            }
+        }
+
+        function enableGyroscope() {
+            if (state.isGyroActive) return;
+            window.addEventListener('deviceorientation', handleDeviceOrientation);
+            state.isGyroActive = true;
+        }
+
+        function handleDeviceOrientation(e) {
+            if (e.alpha === null || e.beta === null || e.gamma === null) return;
+            if (state.initialAlpha === null) {
+                state.initialAlpha = e.alpha;
+            }
+            state.gyroOffset.alpha = THREE.MathUtils.degToRad(e.alpha - state.initialAlpha);
+            state.gyroOffset.beta = THREE.MathUtils.degToRad(Math.max(-35, Math.min(65, e.beta - 45)));
+            state.gyroOffset.gamma = THREE.MathUtils.degToRad(Math.max(-45, Math.min(45, e.gamma)));
+        }
+
+        function updateFullscreenIcons() {
+            const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+            if (isFs) {
+                ui.iconFsEnter.classList.add('hidden');
+                ui.iconFsExit.classList.remove('hidden');
+            } else {
+                ui.iconFsEnter.classList.remove('hidden');
+                ui.iconFsExit.classList.add('hidden');
+            }
+        }
+
+        function toggleFullscreen() {
+            const docEl = document.documentElement;
+            const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+            if (!isFs) {
+                if (docEl.requestFullscreen) {
+                    docEl.requestFullscreen().catch(() => showToast('瀏覽器不支援或已阻擋全螢幕'));
+                } else if (docEl.webkitRequestFullscreen) {
+                    docEl.webkitRequestFullscreen();
+                } else {
+                    showToast('目前裝置不支援全螢幕 API');
+                }
+            } else {
+                if (document.exitFullscreen) {
+                    document.exitFullscreen().catch(() => {});
+                } else if (document.webkitExitFullscreen) {
+                    document.webkitExitFullscreen();
+                }
+            }
+        }
+
+        function bindUIEvents() {
+            // 全螢幕按鈕與狀態監聽
+            ui.btnFullscreen.addEventListener('click', toggleFullscreen);
+            document.addEventListener('fullscreenchange', updateFullscreenIcons);
+            document.addEventListener('webkitfullscreenchange', updateFullscreenIcons);
+
+            // 速度滑桿調節
+            ui.speedSlider.addEventListener('input', (e) => {
+                state.trainSpeed = parseFloat(e.target.value);
+                if (state.stationState === 'boarding' || state.stationState === 'braking') {
+                    state.stationState = 'running';
+                    state.stationCooldown = 5.0;
+                }
+                const pct = Math.round((state.trainSpeed / 1.4) * 100);
+                if (Math.abs(state.trainSpeed) < 0.04) {
+                    state.trainSpeed = 0;
+                    ui.speedLabel.textContent = '手動停車中 (0%)';
+                } else if (state.trainSpeed < 0) {
+                    ui.speedLabel.textContent = `倒車行駛 (${Math.abs(pct)}%)`;
+                } else {
+                    ui.speedLabel.textContent = `巡航前進 (${pct}%)`;
+                }
+            });
+
+            // 啟動 AR 相機 / 體感按鈕
+            ui.btnArSensor.addEventListener('click', toggleCameraAndSensors);
+
+            // 拉響蒸汽汽笛
+            ui.btnWhistle.addEventListener('click', () => {
+                if (!state.isSoundEnabled) {
+                    state.isSoundEnabled = true;
+                    ui.btnSoundToggle.textContent = '🔊';
+                }
+                audioEngine.playWhistle();
+                for (let i = 0; i < 6; i++) {
+                    setTimeout(() => spawnSmokePuff(true), i * 95);
+                }
+                showToast('嗚——嗚——！蒸汽汽笛鳴響');
+            });
+
+            // 切換環繞視角 / 駕駛員第一人稱視角
+            ui.btnCameraMode.addEventListener('click', () => {
+                if (state.cameraMode === 'orbit') {
+                    state.cameraMode = 'cab';
+                    ui.btnCamText.textContent = '環繞球體視角';
+                    showToast('已切換至火車駕駛員第一人稱視角');
+                } else {
+                    state.cameraMode = 'orbit';
+                    ui.btnCamText.textContent = '駕駛員視角';
+                    controls.target.set(0, 0.3, 0);
+                    camera.position.set(0, 7.6, 11.2);
+                    showToast('已返回懸浮微縮球體環繞視角');
+                }
+            });
+
+            // 音效開關切換
+            ui.btnSoundToggle.addEventListener('click', () => {
+                state.isSoundEnabled = !state.isSoundEnabled;
+                ui.btnSoundToggle.textContent = state.isSoundEnabled ? '🔊' : '🔇';
+                if (state.isSoundEnabled) {
+                    audioEngine.init();
+                    showToast('已開啟蒸汽火車音效');
+                } else {
+                    showToast('已靜音');
+                }
+            });
+        }
+
+        // ==========================================
+        // 6.5 車站自動進站停靠、開門與旅客上下車邏輯
+        // ==========================================
+        function updateStationStopAndBoarding(dt, elapsedTime) {
+            if (state.stationCooldown > 0) {
+                state.stationCooldown = Math.max(0, state.stationCooldown - dt);
+            }
+            const targetStopAngle = 5.14;
+            const normAngle = ((state.trainAngle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+            const distToStation = targetStopAngle - normAngle;
+
+            if (
+                state.autoStationStop &&
+                state.stationState === 'running' &&
+                state.stationCooldown <= 0 &&
+                state.trainSpeed > 0.15 &&
+                distToStation > 0.02 &&
+                distToStation < 0.65
+            ) {
+                state.stationState = 'braking';
+                showToast('前方即將抵達小鎮中央車站，列車減速進站...');
+            }
+
+            if (state.stationState === 'braking') {
+                if (distToStation <= 0.015 || distToStation > 1.2) {
+                    state.trainAngle = targetStopAngle;
+                    state.currentSpeed = 0;
+                    state.stationState = 'boarding';
+                    state.stationTimer = 0;
+                    showToast('列車已停靠月台，車門開啟、旅客上下車中...');
+                } else {
+                    const brakeSpeed = Math.max(0.08, distToStation * 1.15);
+                    state.currentSpeed += (brakeSpeed - state.currentSpeed) * Math.min(1, dt * 6.0);
+                }
+            } else if (state.stationState === 'boarding') {
+                state.currentSpeed = 0;
+                state.stationTimer += dt;
+                ui.speedLabel.textContent = '車站停靠・旅客上下車中';
+
+                if (state.stationTimer >= 4.8) {
+                    state.stationState = 'departing';
+                    state.stationCooldown = 8.0;
+                    if (state.isSoundEnabled) {
+                        audioEngine.playWhistle();
+                    }
+                    for (let i = 0; i < 4; i++) {
+                        setTimeout(() => spawnSmokePuff(true), i * 110);
+                    }
+                    const pct = Math.round((state.trainSpeed / 1.4) * 100);
+                    ui.speedLabel.textContent = `巡航前進 (${pct}%)`;
+                    showToast('旅客上下車完畢，車門關閉、列車鳴笛出發！');
+                }
+            } else {
+                state.currentSpeed += (state.trainSpeed - state.currentSpeed) * Math.min(1, dt * 3.5);
+                if (state.stationState === 'departing' && state.stationCooldown < 6.5) {
+                    state.stationState = 'running';
+                }
+            }
+
+            const targetDoorOpen = (state.stationState === 'boarding' && state.stationTimer > 0.35 && state.stationTimer < 4.2) ? 1 : 0;
+            state.doorOpenProgress += (targetDoorOpen - state.doorOpenProgress) * Math.min(1, dt * 5.5);
+
+            coachDoors.forEach(d => {
+                d.mesh.position.z = d.closedZ + d.slideDir * (state.doorOpenProgress * 0.085);
+            });
+
+            boardingTravelers.forEach(tr => {
+                let walkProgress = 0;
+                if (state.stationState === 'boarding') {
+                    const rawT = THREE.MathUtils.clamp((state.stationTimer - 0.5 - tr.phaseOffset) / 2.6, 0, 1);
+                    walkProgress = tr.isBoarding ? rawT : (1 - rawT);
+                } else {
+                    walkProgress = 0;
+                }
+
+                const currentR = THREE.MathUtils.lerp(tr.waitR, tr.boardR, walkProgress);
+                tr.mesh.position.x = Math.sin(tr.arcAngle) * currentR;
+                tr.mesh.position.z = Math.cos(tr.arcAngle) * currentR;
+
+                const isMoving = (state.stationState === 'boarding' && state.stationTimer > 0.5 && state.stationTimer < 3.8);
+                tr.mesh.position.y = 0.175 + (isMoving ? Math.abs(Math.sin(elapsedTime * 14 + tr.phaseOffset * 10)) * 0.012 : 0);
+                tr.mesh.visible = !(tr.isBoarding && walkProgress > 0.94);
+            });
+        }
+
+        // ==========================================
+        // 7. 主動畫迴圈
+        // ==========================================
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            const elapsedTime = clock.getElapsedTime();
+
+            // 1. 更新教堂與車站牆上的即時時間時鐘
+            updateTownClocks();
+
+            // 2. 車站進站停靠、開關車門與火車圓周軌道前進
+            updateStationStopAndBoarding(dt, elapsedTime);
+            const angularVelocity = state.currentSpeed * 0.42;
+            state.trainAngle = (state.trainAngle + angularVelocity * dt) % (Math.PI * 2);
+            updateTrainPositionsOnTrack(state.trainAngle);
+
+            // 3. 動輪旋轉與連桿偏心運動動畫
+            const linearDist = angularVelocity * state.trackRadius * dt;
+            const wheelRotDelta = linearDist / (0.155 * trainAssembly.scale.x);
+            drivingWheels.forEach(w => {
+                w.rotation.x += wheelRotDelta;
+            });
+
+            const crankAngle = (state.trainAngle * state.trackRadius) / (0.155 * trainAssembly.scale.x);
+            connectingRods.forEach(r => {
+                r.mesh.position.y = r.baseY + Math.sin(crankAngle) * 0.028;
+                r.mesh.position.z = r.baseZ + Math.cos(crankAngle) * 0.032;
+            });
+
+            // 4. 蒸汽節奏音效觸發
+            const absSpeed = Math.abs(state.currentSpeed);
+            if (absSpeed > 0.04) {
+                state.chuffAccumulator += Math.abs(wheelRotDelta);
+                if (state.chuffAccumulator >= Math.PI) {
+                    state.chuffAccumulator %= Math.PI;
+                    audioEngine.playChuff(absSpeed);
+                }
+            }
+
+            // 5. 更新煙霧粒子與平交道動態柵欄號誌
             updateSmokeParticles(dt);
             updateLevelCrossings(dt, elapsedTime);
 
-            // 4.5 同步更新教堂與車站鐘樓的即時系統時間指針
-            if (realTimeClocks.length > 0) {
-                const now = new Date();
-                const sec = now.getSeconds() + now.getMilliseconds() / 1000;
-                const min = now.getMinutes() + sec / 60;
-                const hr = (now.getHours() % 12) + min / 60;
-
-                const secAng = (sec / 60) * Math.PI * 2;
-                const minAng = (min / 60) * Math.PI * 2;
-                const hrAng = (hr / 12) * Math.PI * 2;
-
-                realTimeClocks.forEach(c => {
-                    // 依據鐘面朝向 (+Z 或 -Z) 確保順時針旋轉方向正確
-                    const sign = c.zDir;
-                    c.hourPivot.rotation.z = -sign * hrAng;
-                    c.minutePivot.rotation.z = -sign * minAng;
-                    c.secondPivot.rotation.z = -sign * secAng;
-                });
+            // 6. 攝影機視角更新
+            if (state.cameraMode === 'cab') {
+                locomotiveGroup.updateMatrixWorld();
+                const cabCamPos = new THREE.Vector3(0, 0.82, -0.25).applyMatrix4(locomotiveGroup.matrixWorld);
+                const lookAheadTheta = state.trainAngle + (state.currentSpeed >= 0 ? 0.36 : -0.36);
+                const lookTarget = new THREE.Vector3(
+                    Math.cos(lookAheadTheta) * state.trackRadius,
+                    0.45,
+                    Math.sin(lookAheadTheta) * state.trackRadius
+                );
+                camera.position.lerp(cabCamPos, 0.18);
+                controls.target.lerp(lookTarget, 0.18);
+                controls.update();
+            } else {
+                if (state.isGyroActive) {
+                    islandGroup.rotation.y += (state.gyroOffset.alpha * 0.65 - islandGroup.rotation.y) * 0.08;
+                    islandGroup.rotation.x += (state.gyroOffset.beta * 0.35 - islandGroup.rotation.x) * 0.08;
+                    islandGroup.rotation.z += (-state.gyroOffset.gamma * 0.35 - islandGroup.rotation.z) * 0.08;
+                }
+                controls.update();
             }
 
-            // 5. 攝影機視角更新
-<!-- ... existing code ... -->
+            renderer.render(scene, camera);
+        }
+
+        // 視窗載入後啟動應用
+        window.onload = function () {
+            initThreeScene();
+            bindUIEvents();
+            animate();
+        };
+    </script>
+</body>
+</html>
