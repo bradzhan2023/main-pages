@@ -161,7 +161,7 @@
       <div class="badge" id="mode-badge">☀️ 白天模式 (自動)</div>
       <div class="badge" id="status-badge">魚群：10 隻</div>
     </div>
-    <div class="hint-pill" id="hint-text">點上方水面餵食 ・ 點下方吸引魚群 ・ 環境變暗自動切換夜間螢光</div>
+    <div class="hint-pill" id="hint-text">點上方水面餵食 ・ 點下方吸引魚群 ・ 轉動手機從不同角度觀賞</div>
     <div class="bottom-controls">
       <button class="btn active" id="btn-camera">📷 AR 相機</button>
       <button class="btn" id="btn-mode">🌓 自動日夜</button>
@@ -204,12 +204,12 @@
     // Day / Night State ('auto' | 'day' | 'night')
     let modeOverride = 'auto';
     let isNight = false;
-    let nightFactor = 0.0; // Smoothly interpolated 0 (day) -> 1 (night)
-    let smoothedLuma = 140; // 0 ~ 255 perceived brightness
+    let nightFactor = 0.0;
+    let smoothedLuma = 140;
     let lastLumaSampleTime = 0;
 
     function sampleCameraBrightness(now) {
-      if (now - lastLumaSampleTime < 0.25) return; // Sample 4 times/sec
+      if (now - lastLumaSampleTime < 0.25) return;
       lastLumaSampleTime = now;
 
       if (cameraActive && videoEl.readyState >= 2 && videoEl.videoWidth > 0) {
@@ -218,7 +218,6 @@
         let sum = 0;
         const pixels = data.length / 4;
         for (let i = 0; i < data.length; i += 4) {
-          // Rec. 709 perceived luminance
           sum += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
         }
         const rawLuma = sum / pixels;
@@ -226,7 +225,6 @@
       }
 
       if (modeOverride === 'auto') {
-        // Hysteresis thresholds prevent rapid flickering near dusk lighting
         if (!isNight && smoothedLuma < 68) {
           setNightState(true);
         } else if (isNight && smoothedLuma > 88) {
@@ -287,9 +285,21 @@
 
     // Scene & Renderer
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 100);
-    const CAMERA_RADIUS = 1.65;
-    camera.position.set(0, 0.15, CAMERA_RADIUS);
+    const camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.1, 100);
+
+    // Outside-looking-in perspective:
+    // Giant sphere radius = 5.4 (so sphere walls stay completely outside viewport),
+    // Viewer sits near the outer viewing wall at radius 3.45 looking inward toward the center core,
+    // while fish swim within a comfortable mid-tank zone (radius <= 2.15, roughly half the previous range).
+    const TANK_RADIUS = 5.4;
+    const CAMERA_RADIUS = 3.45;
+    const FISH_ZONE_MAX_R = 2.15;
+    const FISH_ZONE_MIN_Y = -1.35;
+    const FISH_ZONE_MAX_Y = 1.45;
+    const MIN_CAMERA_CLEARANCE = 1.25; // Prevent any fish from coming right up against the lens
+
+    camera.position.set(0, 0.1, CAMERA_RADIUS);
+    camera.lookAt(0, 0, 0);
 
     const renderer = new THREE.WebGLRenderer({
       canvas,
@@ -302,7 +312,7 @@
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.18;
 
-    // Lighting (dynamically dims at night so glowing fish stand out)
+    // Lighting
     const hemiLight = new THREE.HemisphereLight(0xe6f8ff, 0x1e435e, 1.55);
     scene.add(hemiLight);
 
@@ -318,9 +328,7 @@
     const tankGroup = new THREE.Group();
     scene.add(tankGroup);
 
-    const TANK_RADIUS = 5.0;
-
-    // 1. Subtle Underwater Atmospheric Tint Dome
+    // 1. Subtle Underwater Atmospheric Tint Dome (outer wall far behind camera)
     const innerGlassGeo = new THREE.SphereGeometry(TANK_RADIUS, 64, 64);
     const innerGlassMat = new THREE.MeshPhysicalMaterial({
       color: 0x9ce8ff,
@@ -334,22 +342,22 @@
     const glassSphere = new THREE.Mesh(innerGlassGeo, innerGlassMat);
     tankGroup.add(glassSphere);
 
-    // Floating water dust / bioluminescent plankton motes
-    const moteCount = 110;
+    // Floating water dust / bioluminescent plankton motes concentrated in the central aquatic zone
+    const moteCount = 95;
     const moteGeo = new THREE.BufferGeometry();
     const motePositions = new Float32Array(moteCount * 3);
     for (let i = 0; i < moteCount; i++) {
-      const r = 1.1 + Math.random() * 3.3;
+      const r = 0.3 + Math.random() * 2.2;
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.acos(2 * Math.random() - 1);
       motePositions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
-      motePositions[i * 3 + 1] = THREE.MathUtils.clamp(r * Math.cos(phi), -3.2, 2.4);
+      motePositions[i * 3 + 1] = THREE.MathUtils.clamp(r * Math.cos(phi), -1.6, 1.6);
       motePositions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
     }
     moteGeo.setAttribute('position', new THREE.BufferAttribute(motePositions, 3));
     const moteMat = new THREE.PointsMaterial({
       color: 0xd9f9ff,
-      size: 0.04,
+      size: 0.036,
       transparent: true,
       opacity: 0.45,
       depthWrite: false
@@ -357,7 +365,7 @@
     tankGroup.add(new THREE.Points(moteGeo, moteMat));
 
     // 2. Water Surface Disc near upper ceiling of tank
-    const WATER_Y = 2.75;
+    const WATER_Y = 2.15;
     const WATER_R = Math.sqrt(TANK_RADIUS * TANK_RADIUS - WATER_Y * WATER_Y);
     const waterGeo = new THREE.CircleGeometry(WATER_R * 0.99, 64);
     waterGeo.rotateX(-Math.PI / 2);
@@ -377,7 +385,7 @@
     // Ripples on water surface
     const ripples = [];
     function spawnRipple(x, z) {
-      const ringGeo = new THREE.RingGeometry(0.06, 0.12, 32);
+      const ringGeo = new THREE.RingGeometry(0.05, 0.1, 32);
       ringGeo.rotateX(-Math.PI / 2);
       const ringMat = new THREE.MeshBasicMaterial({
         color: 0xd8f8ff,
@@ -392,31 +400,33 @@
       ripples.push({ mesh: ring, age: 0 });
     }
 
-    // 3. Natural River Stones & Pebbles at bottom bowl
+    // 3. Natural River Stones & Pebbles on the central aquascape mound (visible from outside looking in)
     const gravelGroup = new THREE.Group();
     tankGroup.add(gravelGroup);
+    const FLOOR_BASE_Y = -1.95;
     const pebbleColors = [0x7d8a99, 0x94a3b8, 0xb8a99a, 0x64748b, 0x8fa399, 0xc2b29b];
-    for (let i = 0; i < 76; i++) {
-      const r = 0.35 + Math.random() * 2.9;
+    for (let i = 0; i < 64; i++) {
+      const r = Math.random() * 2.15;
       const theta = Math.random() * Math.PI * 2;
       const x = Math.cos(theta) * r;
       const z = Math.sin(theta) * r;
-      const bowlY = -Math.sqrt(Math.max(0.2, TANK_RADIUS * TANK_RADIUS - r * r)) + 0.14;
-      const pSize = 0.12 + Math.random() * 0.18;
+      // Gentle bowl curvature centered in the tank
+      const y = FLOOR_BASE_Y + (r * r) * 0.08;
+      const pSize = 0.09 + Math.random() * 0.14;
       const pGeo = new THREE.IcosahedronGeometry(pSize, 1);
-      pGeo.scale(1.2 + Math.random() * 0.3, 0.55 + Math.random() * 0.2, 1.0);
+      pGeo.scale(1.25 + Math.random() * 0.3, 0.52 + Math.random() * 0.2, 1.0);
       const pMat = new THREE.MeshStandardMaterial({
         color: pebbleColors[i % pebbleColors.length],
         roughness: 0.72,
         metalness: 0.04
       });
       const pebble = new THREE.Mesh(pGeo, pMat);
-      pebble.position.set(x, bowlY, z);
+      pebble.position.set(x, y, z);
       pebble.rotation.set(Math.random() * 0.4, Math.random() * Math.PI, Math.random() * 0.4);
       gravelGroup.add(pebble);
     }
 
-    // 4. Lush Articulated Ribbon Kelp & Vallisneria Seaweed Clusters
+    // 4. Lush Articulated Ribbon Kelp & Vallisneria Seaweed Clusters on the central aquascape island
     const seaweeds = [];
 
     function createRibbonBlade(height, width, baseColorHex, tipColorHex) {
@@ -436,9 +446,9 @@
         const t = THREE.MathUtils.clamp(y / height, 0, 1);
 
         const taper = Math.sin(Math.pow(t, 0.65) * Math.PI * 0.88) * 1.15 + (1 - t) * 0.25;
-        const ruffle = Math.sin(t * Math.PI * 5.0) * 0.025 * Math.sign(x);
+        const ruffle = Math.sin(t * Math.PI * 5.0) * 0.02 * Math.sign(x);
         const newX = x * taper + ruffle;
-        const zCurve = Math.sin(t * Math.PI * 2.2) * 0.045;
+        const zCurve = Math.sin(t * Math.PI * 2.2) * 0.035;
 
         pos.setX(i, newX);
         pos.setZ(i, zCurve);
@@ -473,65 +483,66 @@
       { base: 0x2d6a4f, tip: 0x95d5b2 }
     ];
 
-    for (let c = 0; c < 16; c++) {
-      const clusterAngle = (c / 16) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
-      const clusterRad = 1.05 + Math.random() * 2.05;
+    // Place 12 lush plant clusters within the central aquascape radius (0.25 ~ 1.75)
+    for (let c = 0; c < 12; c++) {
+      const clusterAngle = (c / 12) * Math.PI * 2 + (Math.random() - 0.5) * 0.3;
+      const clusterRad = 0.25 + Math.random() * 1.5;
       const cx = Math.cos(clusterAngle) * clusterRad;
       const cz = Math.sin(clusterAngle) * clusterRad;
-      const cy = -Math.sqrt(TANK_RADIUS * TANK_RADIUS - clusterRad * clusterRad) + 0.1;
+      const cy = FLOOR_BASE_Y + (clusterRad * clusterRad) * 0.08 - 0.02;
 
       const pal = PLANT_PALETTES[c % PLANT_PALETTES.length];
       const bladesInCluster = 4 + Math.floor(Math.random() * 4);
 
       for (let b = 0; b < bladesInCluster; b++) {
-        const height = 1.15 + Math.random() * 1.65;
-        const width = 0.11 + Math.random() * 0.07;
+        const height = 0.85 + Math.random() * 1.25;
+        const width = 0.085 + Math.random() * 0.055;
         const blade = createRibbonBlade(height, width, pal.base, pal.tip);
 
         const offsetAng = (b / bladesInCluster) * Math.PI * 2 + Math.random() * 0.5;
-        const offsetDist = Math.random() * 0.14;
+        const offsetDist = Math.random() * 0.11;
         blade.position.set(
           cx + Math.cos(offsetAng) * offsetDist,
           cy,
           cz + Math.sin(offsetAng) * offsetDist
         );
         blade.rotation.y = offsetAng + Math.random() * 0.8;
-        blade.rotation.z = (Math.random() - 0.5) * 0.22;
+        blade.rotation.z = (Math.random() - 0.5) * 0.2;
 
         tankGroup.add(blade);
         seaweeds.push({
           mesh: blade,
           phase: c * 0.7 + b * 0.55 + Math.random() * 1.2,
           freq: 1.4 + Math.random() * 0.6,
-          amp: 0.12 + Math.random() * 0.09
+          amp: 0.09 + Math.random() * 0.07
         });
       }
     }
 
-    // 5. Rising Bubbles
+    // 5. Rising Bubbles inside central aquatic zone
     const bubbles = [];
-    const bubbleGeo = new THREE.SphereGeometry(0.04, 10, 10);
+    const bubbleGeo = new THREE.SphereGeometry(0.032, 10, 10);
     const bubbleMat = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
       transparent: true,
       opacity: 0.55,
       roughness: 0.08
     });
-    for (let i = 0; i < 38; i++) {
+    for (let i = 0; i < 32; i++) {
       const b = new THREE.Mesh(bubbleGeo, bubbleMat);
       const s = 0.45 + Math.random() * 1.05;
       b.scale.setScalar(s);
       resetBubble(b, true);
       tankGroup.add(b);
-      bubbles.push({ mesh: b, speed: 0.52 + Math.random() * 0.48, wobble: Math.random() * 10 });
+      bubbles.push({ mesh: b, speed: 0.45 + Math.random() * 0.42, wobble: Math.random() * 10 });
     }
 
     function resetBubble(mesh, randomY = false) {
-      const r = 0.6 + Math.random() * 2.4;
+      const r = Math.random() * 1.75;
       const a = Math.random() * Math.PI * 2;
       mesh.position.x = Math.cos(a) * r;
       mesh.position.z = Math.sin(a) * r;
-      const minY = -Math.sqrt(TANK_RADIUS * TANK_RADIUS - r * r) + 0.25;
+      const minY = FLOOR_BASE_Y + (r * r) * 0.08 + 0.1;
       mesh.position.y = randomY ? (minY + Math.random() * (WATER_Y - minY)) : minY;
     }
 
@@ -554,15 +565,10 @@
 
     // 6. Detailed Lathe-Sculpted Tropical Fish with Bioluminescent Night Glow
     const FISH_SPECIES = [
-      // Clownfish -> Warm amber-coral bioluminescence
       { body: 0xff5e1a, belly: 0xff9e5e, stripe: 0xffffff, fin: 0xff7b29, glow: 0xff8c42, bodyScale: [1.55, 0.92, 0.52], tailFan: 1.05 },
-      // Blue Tang -> Electric cyan-cobalt glow
       { body: 0x1d4ed8, belly: 0x38bdf8, stripe: 0x0f172a, fin: 0xfacc15, glow: 0x38bdf8, bodyScale: [1.62, 0.96, 0.48], tailFan: 1.15 },
-      // Coral Anthias -> Neon magenta-pink glow
       { body: 0xf43f5e, belly: 0xfdba74, stripe: 0xfecdd3, fin: 0xfb7185, glow: 0xff4d94, bodyScale: [1.75, 0.85, 0.46], tailFan: 1.3 },
-      // Sunrise Goldfish -> Golden-lemon luminescence
       { body: 0xf59e0b, belly: 0xfef3c7, stripe: 0xffffff, fin: 0xfbbf24, glow: 0xfde047, bodyScale: [1.5, 0.95, 0.52], tailFan: 1.38 },
-      // Neon Tetra -> Bioluminescent emerald-aqua glow
       { body: 0x059669, belly: 0xa7f3d0, stripe: 0x38bdf8, fin: 0x34d399, glow: 0x2dd4bf, bodyScale: [1.85, 0.78, 0.44], tailFan: 1.1 }
     ];
 
@@ -602,7 +608,6 @@
       const sp = FISH_SPECIES[speciesIdx % FISH_SPECIES.length];
       const fishRoot = new THREE.Group();
 
-      // 1. Streamlined Torso with Vertex Color Belly Shading & Night Emissive Glow
       const torsoGeo = baseFishTorsoGeo.clone();
       torsoGeo.scale(sp.bodyScale[0] * 0.65, sp.bodyScale[1], sp.bodyScale[2]);
       const tPos = torsoGeo.attributes.position;
@@ -640,7 +645,6 @@
       const torso = new THREE.Mesh(torsoGeo, torsoMat);
       fishRoot.add(torso);
 
-      // 2. Expressive Glossy Eyes
       const scleraGeo = new THREE.SphereGeometry(0.021, 10, 10);
       const scleraMat = new THREE.MeshStandardMaterial({
         color: 0xf8fafc,
@@ -670,7 +674,6 @@
       eyeR.position.set(eyeX, eyeY, -eyeZ);
       fishRoot.add(eyeL, eyeR);
 
-      // 3. Translucent Delicate Fins (also glow brightly at night)
       const finMat = new THREE.MeshPhysicalMaterial({
         color: sp.fin,
         roughness: 0.35,
@@ -710,7 +713,6 @@
       pecRPivot.add(pecR);
       fishRoot.add(pecLPivot, pecRPivot);
 
-      // 4. Bioluminescent Halo Aura Sprite (visible in Night Mode)
       const auraMat = new THREE.SpriteMaterial({
         map: glowTexture,
         color: new THREE.Color(sp.glow),
@@ -723,7 +725,8 @@
       auraSprite.scale.set(0.68, 0.44, 1);
       fishRoot.add(auraSprite);
 
-      const scale = 0.42 + Math.random() * 0.22;
+      // Consistent natural scale so fish look like they are viewed from outside a tabletop glass globe
+      const scale = 0.46 + Math.random() * 0.16;
       fishRoot.scale.setScalar(scale);
 
       const pos = randomPointInWater();
@@ -740,9 +743,9 @@
         tailPivot,
         pecLPivot,
         pecRPivot,
-        velocity: new THREE.Vector3((Math.random() - 0.5) * 0.85, (Math.random() - 0.5) * 0.25, (Math.random() - 0.5) * 0.85),
+        velocity: new THREE.Vector3((Math.random() - 0.5) * 0.65, (Math.random() - 0.5) * 0.2, (Math.random() - 0.5) * 0.65),
         target: randomPointInWater(),
-        speed: 0.68 + Math.random() * 0.42,
+        speed: 0.55 + Math.random() * 0.32,
         swimPhase: Math.random() * Math.PI * 2,
         glowPhase: Math.random() * Math.PI * 2,
         attractPoint: null,
@@ -752,26 +755,28 @@
       statusBadge.textContent = `魚群：${fishes.length} 隻`;
     }
 
+    // Constrain fish waypoints to the central mid-tank zone (about half the previous radius)
+    // so they are never too close to the camera lens and never too far away
     function randomPointInWater() {
       for (let tries = 0; tries < 25; tries++) {
         const angle = Math.random() * Math.PI * 2;
-        const rad = 1.25 + Math.random() * 2.85;
+        const rad = 0.15 + Math.random() * (FISH_ZONE_MAX_R - 0.15);
         const x = Math.cos(angle) * rad;
         const z = Math.sin(angle) * rad;
-        const y = -2.2 + Math.random() * (WATER_Y - 0.5 + 2.2);
+        const y = FISH_ZONE_MIN_Y + Math.random() * (FISH_ZONE_MAX_Y - FISH_ZONE_MIN_Y);
         const p = new THREE.Vector3(x, y, z);
-        if (p.length() < TANK_RADIUS - 0.7 && y < WATER_Y - 0.35) {
+        if (p.length() <= FISH_ZONE_MAX_R) {
           return p;
         }
       }
-      return new THREE.Vector3(0, 0, -2.5);
+      return new THREE.Vector3(0, 0, 0);
     }
 
     for (let i = 0; i < 10; i++) createFish(i);
 
-    // 7. Food Pellets
+    // 7. Food Pellets (dropped into the central fish swimming zone)
     const pellets = [];
-    const pelletGeo = new THREE.SphereGeometry(0.032, 8, 8);
+    const pelletGeo = new THREE.SphereGeometry(0.03, 8, 8);
     const pelletMat = new THREE.MeshStandardMaterial({
       color: 0xd97706,
       roughness: 0.6,
@@ -780,7 +785,7 @@
     });
 
     function dropFoodAt(x, z) {
-      const clampedR = Math.min(Math.hypot(x, z), WATER_R * 0.85);
+      const clampedR = Math.min(Math.hypot(x, z), FISH_ZONE_MAX_R * 0.85);
       const ang = Math.atan2(z, x);
       const sx = Math.cos(ang) * clampedR;
       const sz = Math.sin(ang) * clampedR;
@@ -789,16 +794,16 @@
       for (let i = 0; i < 6; i++) {
         const m = new THREE.Mesh(pelletGeo, pelletMat);
         m.position.set(
-          sx + (Math.random() - 0.5) * 0.35,
+          sx + (Math.random() - 0.5) * 0.28,
           WATER_Y - 0.05,
-          sz + (Math.random() - 0.5) * 0.35
+          sz + (Math.random() - 0.5) * 0.28
         );
         tankGroup.add(m);
-        pellets.push({ mesh: m, sinkSpeed: 0.22 + Math.random() * 0.12 });
+        pellets.push({ mesh: m, sinkSpeed: 0.2 + Math.random() * 0.1 });
       }
     }
 
-    // 8. Touch / Drag Orbit + Tap Interaction
+    // 8. Touch / Drag Orbit + Tap Interaction (looking into the center from outside)
     let isDragging = false;
     let prevPointer = { x: 0, y: 0 };
     let downPos = { x: 0, y: 0 };
@@ -818,7 +823,7 @@
       prevPointer = { x: e.clientX, y: e.clientY };
 
       manualYaw -= dx * 0.0055;
-      manualPitch = THREE.MathUtils.clamp(manualPitch - dy * 0.0045, -1.1, 1.1);
+      manualPitch = THREE.MathUtils.clamp(manualPitch - dy * 0.0045, -0.95, 0.95);
     });
 
     canvas.addEventListener('pointerup', (e) => {
@@ -826,17 +831,18 @@
       const dist = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
       if (dist > 10) return;
 
-      const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-      const spawnCenter = camera.position.clone().addScaledVector(forward, 2.7);
+      // Target the side of the central fish zone facing the viewer (comfortable viewing distance)
+      const toViewer = camera.position.clone().setY(0).normalize();
+      const focusCenter = toViewer.multiplyScalar(0.85);
 
       if (e.clientY < window.innerHeight * 0.45) {
-        dropFoodAt(spawnCenter.x, spawnCenter.z);
+        dropFoodAt(focusCenter.x, focusCenter.z);
       } else {
-        const targetPt = spawnCenter.clone();
-        targetPt.y = THREE.MathUtils.clamp(targetPt.y, -2.2, WATER_Y - 0.4);
+        const targetPt = focusCenter.clone();
+        targetPt.y = THREE.MathUtils.clamp((0.5 - e.clientY / window.innerHeight) * 2.2, FISH_ZONE_MIN_Y + 0.2, FISH_ZONE_MAX_Y - 0.2);
         fishes.forEach((f) => {
           f.attractPoint = targetPt.clone().add(
-            new THREE.Vector3((Math.random() - 0.5) * 0.65, (Math.random() - 0.5) * 0.45, (Math.random() - 0.5) * 0.65)
+            new THREE.Vector3((Math.random() - 0.5) * 0.55, (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.55)
           );
           f.attractTimer = 4.0;
         });
@@ -890,7 +896,7 @@
 
     enableCamera();
 
-    // 10. Full 3D Device Orientation (360° Window-into-Aquarium View)
+    // 10. Full 3D Device Orientation (Orbit around the central aquarium core)
     let gyroEnabled = false;
     let hasGyroData = false;
     let baseAlpha = null;
@@ -971,8 +977,8 @@
 
     // Bottom Action Buttons
     btnFeed.addEventListener('click', () => {
-      const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-      const pos = camera.position.clone().addScaledVector(forward, 2.5);
+      const toViewer = camera.position.clone().setY(0).normalize();
+      const pos = toViewer.multiplyScalar(0.75);
       dropFoodAt(pos.x, pos.z);
     });
 
@@ -992,18 +998,13 @@
     const clock = new THREE.Clock();
     const manualEuler = new THREE.Euler(0, 0, 0, 'YXZ');
     const manualQuat = new THREE.Quaternion();
-    const finalCamQuat = new THREE.Quaternion();
-    const dayGlassColor = new THREE.Color(0x9ce8ff);
-    const nightGlassColor = new THREE.Color(0x0b1d3a);
-    const dayWaterColor = new THREE.Color(0x7be0ff);
-    const nightWaterColor = new THREE.Color(0x164e63);
+    const orbitQuat = new THREE.Quaternion();
 
     function animate() {
       requestAnimationFrame(animate);
       const dt = Math.min(clock.getDelta(), 0.05);
       const elapsed = clock.elapsedTime;
 
-      // Sample real-time camera brightness & smoothly transition Day <-> Night lighting
       sampleCameraBrightness(elapsed);
       if (modeOverride === 'auto' && cameraActive && Math.floor(elapsed * 2) !== Math.floor((elapsed - dt) * 2)) {
         updateModeUI();
@@ -1012,7 +1013,6 @@
       const targetNight = isNight ? 1.0 : 0.0;
       nightFactor += (targetNight - nightFactor) * 0.06;
 
-      // Adjust scene lighting & water atmosphere for Day vs Night
       hemiLight.intensity = THREE.MathUtils.lerp(1.55, 0.28, nightFactor);
       keyLight.intensity = THREE.MathUtils.lerp(2.2, 0.22, nightFactor);
       rimLight.intensity = THREE.MathUtils.lerp(1.25, 0.35, nightFactor);
@@ -1023,30 +1023,29 @@
       moteMat.opacity = THREE.MathUtils.lerp(0.45, 0.85, nightFactor);
       pelletMat.emissiveIntensity = nightFactor * 1.1;
 
-      // Update Camera Orientation & Orbit Position inside the giant sphere
+      // Orbit viewer around the central aquarium core (outside-looking-in feel)
       manualEuler.set(manualPitch, manualYaw, 0, 'YXZ');
       manualQuat.setFromEuler(manualEuler);
 
       if (gyroEnabled && hasGyroData) {
-        finalCamQuat.copy(manualQuat).multiply(deviceQuat);
+        orbitQuat.copy(manualQuat).multiply(deviceQuat);
       } else {
-        finalCamQuat.copy(manualQuat);
+        orbitQuat.copy(manualQuat);
       }
 
-      camera.quaternion.slerp(finalCamQuat, 0.18);
-
-      const viewBack = new THREE.Vector3(0, 0, 1).applyQuaternion(camera.quaternion);
-      camera.position.copy(viewBack.multiplyScalar(CAMERA_RADIUS));
-      camera.position.y += 0.15;
+      const targetCamPos = new THREE.Vector3(0, 0, CAMERA_RADIUS).applyQuaternion(orbitQuat);
+      targetCamPos.y = THREE.MathUtils.clamp(targetCamPos.y + 0.1, -1.6, 2.2);
+      camera.position.lerp(targetCamPos, 0.16);
+      camera.lookAt(0, 0, 0);
 
       // Water surface gentle bobbing
-      waterSurface.position.y = WATER_Y + Math.sin(elapsed * 2.1) * 0.025;
+      waterSurface.position.y = WATER_Y + Math.sin(elapsed * 2.1) * 0.02;
 
       // Ripples
       for (let i = ripples.length - 1; i >= 0; i--) {
         const r = ripples[i];
         r.age += dt;
-        const s = 1 + r.age * 8.5;
+        const s = 1 + r.age * 7.5;
         r.mesh.scale.set(s, 1, s);
         r.mesh.material.opacity = Math.max(0, 0.85 * (1 - r.age / 1.3));
         if (r.age >= 1.3) {
@@ -1076,7 +1075,7 @@
       // Bubbles
       for (const b of bubbles) {
         b.mesh.position.y += b.speed * dt;
-        b.mesh.position.x += Math.sin(elapsed * 3.0 + b.wobble) * 0.004;
+        b.mesh.position.x += Math.sin(elapsed * 3.0 + b.wobble) * 0.003;
         if (b.mesh.position.y >= WATER_Y - 0.05) {
           resetBubble(b.mesh, false);
         }
@@ -1087,19 +1086,18 @@
         const p = pellets[i];
         p.mesh.position.y -= p.sinkSpeed * dt;
         const rSq = p.mesh.position.x ** 2 + p.mesh.position.z ** 2;
-        const maxBottom = -Math.sqrt(Math.max(0.2, TANK_RADIUS * TANK_RADIUS - rSq)) + 0.25;
+        const maxBottom = FLOOR_BASE_Y + rSq * 0.08 + 0.1;
         if (p.mesh.position.y <= maxBottom) {
           tankGroup.remove(p.mesh);
           pellets.splice(i, 1);
         }
       }
 
-      // Fish AI, Swimming & Night Bioluminescence
+      // Fish AI, Swimming & Comfort-Zone Boundary Enforcement
       for (const f of fishes) {
         let goal = f.target;
         let currentSpeed = f.speed;
 
-        // Gentle breathing pulse for glowing fish at night
         const pulse = 0.85 + 0.2 * Math.sin(elapsed * 2.6 + f.glowPhase);
         f.torsoMat.emissiveIntensity = nightFactor * 1.15 * pulse;
         f.finMat.emissiveIntensity = nightFactor * 1.45 * pulse;
@@ -1121,7 +1119,7 @@
           if (nearest !== null) {
             goal = pellets[nearest].mesh.position;
             currentSpeed = f.speed * 1.65;
-            if (bestDist < 0.22) {
+            if (bestDist < 0.2) {
               tankGroup.remove(pellets[nearest].mesh);
               pellets.splice(nearest, 1);
             }
@@ -1130,7 +1128,7 @@
           f.attractTimer -= dt;
           goal = f.attractPoint;
           currentSpeed = f.speed * 1.35;
-        } else if (f.root.position.distanceTo(f.target) < 0.45) {
+        } else if (f.root.position.distanceTo(f.target) < 0.38) {
           f.target = randomPointInWater();
         }
 
@@ -1142,14 +1140,26 @@
 
         f.root.position.addScaledVector(f.velocity, dt);
 
-        const maxR = TANK_RADIUS - 0.65;
-        if (f.root.position.length() > maxR) {
-          f.root.position.normalize().multiplyScalar(maxR);
+        // 1. Keep fish inside the comfortable mid-tank zone (never too far away)
+        if (f.root.position.length() > FISH_ZONE_MAX_R) {
+          f.root.position.normalize().multiplyScalar(FISH_ZONE_MAX_R);
           f.target = randomPointInWater();
         }
-        if (f.root.position.y > WATER_Y - 0.3) {
-          f.root.position.y = WATER_Y - 0.3;
+        if (f.root.position.y > FISH_ZONE_MAX_Y) {
+          f.root.position.y = FISH_ZONE_MAX_Y;
           f.velocity.y = -Math.abs(f.velocity.y) * 0.5;
+        } else if (f.root.position.y < FISH_ZONE_MIN_Y) {
+          f.root.position.y = FISH_ZONE_MIN_Y;
+          f.velocity.y = Math.abs(f.velocity.y) * 0.5;
+        }
+
+        // 2. Invisible glass wall buffer: prevent fish from coming too close to the viewer's lens
+        const distToCam = f.root.position.distanceTo(camera.position);
+        if (distToCam < MIN_CAMERA_CLEARANCE) {
+          const pushAway = f.root.position.clone().sub(camera.position).normalize();
+          f.root.position.copy(camera.position).addScaledVector(pushAway, MIN_CAMERA_CLEARANCE);
+          f.velocity.addScaledVector(pushAway, 0.35);
+          f.target = randomPointInWater();
         }
 
         if (f.velocity.lengthSq() > 0.001) {
@@ -1166,6 +1176,11 @@
 
       renderer.render(scene, camera);
     }
+
+    const dayGlassColor = new THREE.Color(0x9ce8ff);
+    const nightGlassColor = new THREE.Color(0x0b1d3a);
+    const dayWaterColor = new THREE.Color(0x7be0ff);
+    const nightWaterColor = new THREE.Color(0x164e63);
 
     animate();
   </script>
