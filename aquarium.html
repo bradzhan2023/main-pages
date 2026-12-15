@@ -201,7 +201,7 @@
  <button class="btn btn-icon-mini" id="btn-fullscreen" title="切換全螢幕與隱藏介面">⛶ 全螢幕</button>
  </div>
  </div>
- <div class="hint-pill hud-collapsible" id="hint-text">葉脈紋理長水草（羽狀水蘊草／水榕／巨藻）・魚群結隊游動（Boids）・擬真折射氣泡</div>
+ <div class="hint-pill hud-collapsible" id="hint-text">雙指捏合縮放鏡頭・單指點擊吸引魚群（各魚種泳速不同）・點上方水面餵食</div>
  <div class="bottom-controls hud-collapsible">
  <button class="btn active" id="btn-camera">📷 AR 相機</button>
  <button class="btn" id="btn-mode">🌓 自動日夜</button>
@@ -2065,55 +2065,56 @@
  const jellyBellGeo = new THREE.LatheGeometry(jellyPoints, 22);
 
  const MARINE_SPECIES = [
+ // Distinct cruising speed, sprint burst multiplier (when tapped/fed), and steering agility per species:
  {
  name: '獅子魚', archetype: 'lionfish',
  body: 0x991b1b, belly: 0xfef2f2, stripe: 0xffffff, fin: 0xfca5a5, glow: 0xff5a5f,
- bodyScale: [1.5, 1.08, 0.56], baseScale: 0.58, speed: 0.36
+ bodyScale: [1.5, 1.08, 0.56], baseScale: 0.58, speed: 0.32, sprintMult: 1.35, agility: 0.032 // 緩慢威武滑翔
  },
  {
  name: '海馬', archetype: 'seahorse',
  body: 0xf59e0b, belly: 0xfef08a, stripe: 0xd97706, fin: 0xfde047, glow: 0xfacc15,
- bodyScale: [1.0, 1.0, 1.0], baseScale: 0.62, speed: 0.34
+ bodyScale: [1.0, 1.0, 1.0], baseScale: 0.62, speed: 0.24, sprintMult: 1.25, agility: 0.028 // 悠哉慢速懸浮
  },
  {
  name: '小丑魚', schooling: true, archetype: 'clownfish',
  body: 0xff5e1a, belly: 0xffedd5, stripe: 0xffffff, fin: 0xff7b29, glow: 0xff8c42,
- bodyScale: [1.55, 0.92, 0.52], tailFan: 1.08, baseScale: 0.48, speed: 0.62
+ bodyScale: [1.55, 0.92, 0.52], tailFan: 1.08, baseScale: 0.48, speed: 0.64, sprintMult: 1.55, agility: 0.068 // 活潑擺動中速
  },
  {
  name: '藍倒吊', schooling: true, archetype: 'tang',
  body: 0x1d4ed8, belly: 0x38bdf8, stripe: 0x0f172a, fin: 0xfacc15, glow: 0x38bdf8,
- bodyScale: [1.62, 0.98, 0.46], tailFan: 1.18, baseScale: 0.5, speed: 0.68
+ bodyScale: [1.62, 0.98, 0.46], tailFan: 1.18, baseScale: 0.5, speed: 0.88, sprintMult: 1.75, agility: 0.082 // 高速衝刺泳者
  },
  {
  name: '神仙魚', archetype: 'angelfish',
  body: 0xe2e8f0, belly: 0xf8fafc, stripe: 0x1e293b, fin: 0xfbbf24, glow: 0x7dd3fc,
- bodyScale: [1.22, 1.25, 0.34], tailFan: 1.12, baseScale: 0.52, speed: 0.48
+ bodyScale: [1.22, 1.25, 0.34], tailFan: 1.12, baseScale: 0.52, speed: 0.46, sprintMult: 1.4, agility: 0.042 // 優雅中慢速滑行
  },
  {
  name: '海月水母', archetype: 'jellyfish',
  body: 0xc084fc, belly: 0xf3e8ff, stripe: 0xe879f9, fin: 0xd8b4fe, glow: 0xe879f9,
- bodyScale: [1.0, 1.0, 1.0], baseScale: 0.54, speed: 0.3
+ bodyScale: [1.0, 1.0, 1.0], baseScale: 0.54, speed: 0.19, sprintMult: 1.15, agility: 0.022 // 脈動漂浮最慢
  },
  {
  name: '箱河豚', archetype: 'puffer',
  body: 0xfacc15, belly: 0xfef9c3, stripe: 0x1e293b, fin: 0xfde047, glow: 0xfef08a,
- bodyScale: [1.18, 1.15, 0.95], tailFan: 0.85, baseScale: 0.46, speed: 0.45
+ bodyScale: [1.18, 1.15, 0.95], tailFan: 0.85, baseScale: 0.46, speed: 0.38, sprintMult: 1.38, agility: 0.048 // 圓滾短尾小碎步
  },
  {
  name: '海金魚', schooling: true, archetype: 'standard',
  body: 0xf43f5e, belly: 0xfdba74, stripe: 0xfecdd3, fin: 0xfb7185, glow: 0xff4d94,
- bodyScale: [1.75, 0.85, 0.46], tailFan: 1.32, baseScale: 0.46, speed: 0.66
+ bodyScale: [1.75, 0.85, 0.46], tailFan: 1.32, baseScale: 0.46, speed: 0.82, sprintMult: 1.72, agility: 0.078 // 敏捷快速群游
  },
  {
  name: '日光燈魚', schooling: true, archetype: 'neon',
  body: 0x0ea5e9, belly: 0xf8fafc, stripe: 0xef4444, fin: 0x38bdf8, glow: 0x2dd4bf,
- bodyScale: [1.88, 0.78, 0.44], tailFan: 1.12, baseScale: 0.42, speed: 0.72
+ bodyScale: [1.88, 0.78, 0.44], tailFan: 1.12, baseScale: 0.42, speed: 0.98, sprintMult: 1.85, agility: 0.095 // 閃電般最快速衝刺
  },
  {
  name: '角蝶魚', archetype: 'angelfish',
  body: 0xfef08a, belly: 0xffffff, stripe: 0x090d16, fin: 0xfacc15, glow: 0xfde047,
- bodyScale: [1.28, 1.2, 0.36], tailFan: 1.08, baseScale: 0.5, speed: 0.52
+ bodyScale: [1.28, 1.2, 0.36], tailFan: 1.08, baseScale: 0.5, speed: 0.54, sprintMult: 1.48, agility: 0.05 // 輕巧滑翔
  }
  ];
 
@@ -2608,50 +2609,171 @@
  }
  }
 
- // 8. Touch / Drag Orbit + Tap Interaction
+ // 8. Two-Finger Pinch-to-Zoom + One-Finger Orbit & Tap-to-Attract Fish (雙指縮放＋單指旋轉與點擊吸引魚群)
+ const activePointers = new Map();
  let isDragging = false;
+ let didPinch = false;
  let prevPointer = { x: 0, y: 0 };
  let downPos = { x: 0, y: 0 };
+ let prevPinchDist = null;
+ let userZoomFactor = 1.0; // Range: 0.48 (close-up zoom in) to 1.42 (wide zoom out)
  let manualYaw = 0;
  let manualPitch = 0;
 
+ // Visual 3D lure pulse ring when tapping the aquarium to call fish
+ const lurePulses = [];
+ const lureGeo = new THREE.RingGeometry(0.04, 0.085, 28);
+ function spawnLurePulse(pos3d) {
+ const mat = new THREE.MeshBasicMaterial({
+ color: 0x7dd3fc,
+ transparent: true,
+ opacity: 0.9,
+ side: THREE.DoubleSide,
+ depthWrite: false
+ });
+ const ring = new THREE.Mesh(lureGeo, mat);
+ ring.position.copy(pos3d);
+ ring.lookAt(camera.position);
+ tankGroup.add(ring);
+ lurePulses.push({ mesh: ring, age: 0 });
+ }
+
+ function getPinchDistance() {
+ const pts = Array.from(activePointers.values());
+ if (pts.length < 2) return null;
+ return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+ }
+
+ const tapRaycaster = new THREE.Raycaster();
+ const tapNdc = new THREE.Vector2();
+ const tapPlane = new THREE.Plane();
+ const tapHit3D = new THREE.Vector3();
+
+ function attractFishToScreenPoint(clientX, clientY) {
+ // Intersect finger ray with a virtual vertical viewing plane passing near the front-center of the fish zone
+ tapNdc.x = (clientX / window.innerWidth) * 2 - 1;
+ tapNdc.y = -(clientY / window.innerHeight) * 2 + 1;
+ tapRaycaster.setFromCamera(tapNdc, camera);
+
+ const camDir = new THREE.Vector3();
+ camera.getWorldDirection(camDir);
+ const planeOrigin = camDir.clone().multiplyScalar(-0.55); // Slightly toward viewer from center
+ tapPlane.setFromNormalAndCoplanarPoint(camDir.clone().negate(), planeOrigin);
+
+ const targetPt = new THREE.Vector3();
+ if (tapRaycaster.ray.intersectPlane(tapPlane, tapHit3D)) {
+ targetPt.copy(tapHit3D);
+ } else {
+ const toViewer = camera.position.clone().setY(0).normalize();
+ targetPt.copy(toViewer.multiplyScalar(0.85));
+ }
+
+ // Clamp within comfortable swimming zone
+ const horizR = Math.hypot(targetPt.x, targetPt.z);
+ if (horizR > FISH_ZONE_MAX_R * 0.85) {
+ const s = (FISH_ZONE_MAX_R * 0.85) / horizR;
+ targetPt.x *= s;
+ targetPt.z *= s;
+ }
+ targetPt.y = THREE.MathUtils.clamp(targetPt.y, FISH_ZONE_MIN_Y + 0.15, FISH_ZONE_MAX_Y - 0.15);
+
+ spawnLurePulse(targetPt);
+
+ // Attract all fish & shrimp toward the tapped spot; faster species will arrive noticeably ahead of slower ones!
+ fishes.forEach((f) => {
+ const spread = f.species.schooling ? 0.38 : 0.55;
+ f.attractPoint = targetPt.clone().add(
+ new THREE.Vector3(
+ (Math.random() - 0.5) * spread,
+ (Math.random() - 0.5) * (spread * 0.75),
+ (Math.random() - 0.5) * spread
+ )
+ );
+ f.attractTimer = 4.5;
+ });
+
+ for (const cr of crawlers) {
+ if (cr.type === 'shrimp') {
+ cr.target = targetPt.clone().add(
+ new THREE.Vector3((Math.random() - 0.5) * 0.45, (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.45)
+ );
+ }
+ }
+ }
+
  canvas.addEventListener('pointerdown', (e) => {
+ activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+ if (activePointers.size === 1) {
  isDragging = true;
+ didPinch = false;
  prevPointer = { x: e.clientX, y: e.clientY };
  downPos = { x: e.clientX, y: e.clientY };
+ } else if (activePointers.size === 2) {
+ isDragging = false;
+ didPinch = true;
+ prevPinchDist = getPinchDistance();
+ }
  });
 
  canvas.addEventListener('pointermove', (e) => {
- if (!isDragging) return;
+ if (!activePointers.has(e.pointerId)) return;
+ activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+ if (activePointers.size >= 2) {
+ // Two-finger pinch zoom
+ const curDist = getPinchDistance();
+ if (curDist && prevPinchDist && prevPinchDist > 5) {
+ const ratio = prevPinchDist / curDist; // Spreading fingers (curDist > prev) -> smaller radius (zoom in)
+ userZoomFactor = THREE.MathUtils.clamp(userZoomFactor * ratio, 0.48, 1.42);
+ }
+ prevPinchDist = curDist;
+ didPinch = true;
+ return;
+ }
+
+ if (isDragging && activePointers.size === 1) {
  const dx = e.clientX - prevPointer.x;
  const dy = e.clientY - prevPointer.y;
  prevPointer = { x: e.clientX, y: e.clientY };
 
  manualYaw -= dx * 0.0055;
  manualPitch = THREE.MathUtils.clamp(manualPitch - dy * 0.0045, -0.95, 0.95);
- });
-
- canvas.addEventListener('pointerup', (e) => {
- isDragging = false;
- const dist = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
- if (dist > 10) return;
-
- const toViewer = camera.position.clone().setY(0).normalize();
- const focusCenter = toViewer.multiplyScalar(0.85);
-
- if (e.clientY < window.innerHeight * 0.45) {
- dropFoodAt(focusCenter.x, focusCenter.z);
- } else {
- const targetPt = focusCenter.clone();
- targetPt.y = THREE.MathUtils.clamp((0.5 - e.clientY / window.innerHeight) * 2.2, FISH_ZONE_MIN_Y + 0.2, FISH_ZONE_MAX_Y - 0.2);
- fishes.forEach((f) => {
- f.attractPoint = targetPt.clone().add(
- new THREE.Vector3((Math.random() - 0.5) * 0.55, (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.55)
- );
- f.attractTimer = 4.0;
- });
  }
  });
+
+ function handlePointerEnd(e) {
+ const wasSingleTouch = activePointers.size === 1 && !didPinch;
+ activePointers.delete(e.pointerId);
+
+ if (activePointers.size < 2) {
+ prevPinchDist = null;
+ }
+ if (activePointers.size === 1) {
+ // Seamless transition if one finger remains after pinch
+ const rem = Array.from(activePointers.values())[0];
+ prevPointer = { x: rem.x, y: rem.y };
+ isDragging = true;
+ return;
+ }
+
+ isDragging = false;
+ if (wasSingleTouch && e.type === 'pointerup') {
+ const dist = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
+ if (dist <= 12) {
+ attractFishToScreenPoint(e.clientX, e.clientY);
+ }
+ }
+ }
+
+ canvas.addEventListener('pointerup', handlePointerEnd);
+ canvas.addEventListener('pointercancel', handlePointerEnd);
+
+ // Desktop mouse wheel zoom support as well
+ canvas.addEventListener('wheel', (e) => {
+ e.preventDefault();
+ const step = e.deltaY > 0 ? 1.07 : 0.93;
+ userZoomFactor = THREE.MathUtils.clamp(userZoomFactor * step, 0.48, 1.42);
+ }, { passive: false });
 
  // 9. Camera Background Setup
  let cameraActive = false;
@@ -2847,8 +2969,23 @@
  }
 
  const isPortrait = window.innerHeight >= window.innerWidth;
- const targetRadius = isPortrait ? PORTRAIT_CAMERA_RADIUS : LANDSCAPE_CAMERA_RADIUS;
- currentCameraRadius += (targetRadius - currentCameraRadius) * 0.1;
+ const baseRadius = isPortrait ? PORTRAIT_CAMERA_RADIUS : LANDSCAPE_CAMERA_RADIUS;
+ const targetRadius = THREE.MathUtils.clamp(baseRadius * userZoomFactor, 1.75, 5.1);
+ currentCameraRadius += (targetRadius - currentCameraRadius) * 0.14;
+
+ // Update tap lure pulse rings
+ for (let i = lurePulses.length - 1; i >= 0; i--) {
+ const lp = lurePulses[i];
+ lp.age += dt;
+ const s = 1 + lp.age * 5.2;
+ lp.mesh.scale.set(s, s, 1);
+ lp.mesh.lookAt(camera.position);
+ lp.mesh.material.opacity = Math.max(0, 0.88 * (1 - lp.age / 0.95));
+ if (lp.age >= 0.95) {
+ tankGroup.remove(lp.mesh);
+ lurePulses.splice(i, 1);
+ }
+ }
 
  manualEuler.set(manualPitch, manualYaw, 0, 'YXZ');
  manualQuat.setFromEuler(manualEuler);
@@ -2999,6 +3136,7 @@
  const auraPulseScale = 0.65 + 0.08 * Math.sin(elapsed * 2.6 + f.glowPhase);
  f.auraSprite.scale.set(auraPulseScale, auraPulseScale * 0.65, 1);
 
+ const sprintBoost = f.species.sprintMult || 1.45;
  if (pellets.length > 0 && arch !== 'jellyfish') {
  let nearest = null;
  let bestDist = Infinity;
@@ -3011,7 +3149,7 @@
  }
  if (nearest !== null) {
  goal = pellets[nearest].mesh.position;
- currentSpeed = f.speed * 1.65;
+ currentSpeed = f.speed * (sprintBoost * 1.08);
  if (bestDist < 0.2) {
  tankGroup.remove(pellets[nearest].mesh);
  pellets.splice(nearest, 1);
@@ -3020,7 +3158,8 @@
  } else if (f.attractTimer > 0 && f.attractPoint) {
  f.attractTimer -= dt;
  goal = f.attractPoint;
- currentSpeed = f.speed * 1.35;
+ // Species with higher speed & sprintMult rush over fast; Lionfish/Seahorse/Jellyfish glide over leisurely
+ currentSpeed = f.speed * sprintBoost;
  } else if (f.root.position.distanceTo(f.target) < 0.38) {
  f.target = randomPointInWater();
  }
@@ -3072,7 +3211,8 @@
 
  if (desired.lengthSq() > 0.0001) {
  desired.normalize().multiplyScalar(currentSpeed);
- f.velocity.lerp(desired, f.species.schooling ? 0.068 : 0.042);
+ const turnAgility = f.species.agility || 0.05;
+ f.velocity.lerp(desired, f.attractTimer > 0 ? turnAgility * 1.25 : turnAgility);
  }
 
  if (arch === 'jellyfish') {
