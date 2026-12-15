@@ -387,14 +387,14 @@
  const scene = new THREE.Scene();
  const camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.1, 100);
 
- const TANK_RADIUS = 6.2;
+ const TANK_RADIUS = 8.8;
  const PORTRAIT_CAMERA_RADIUS = 4.35;
  const LANDSCAPE_CAMERA_RADIUS = 2.75;
  let currentCameraRadius = window.innerHeight >= window.innerWidth ? PORTRAIT_CAMERA_RADIUS : LANDSCAPE_CAMERA_RADIUS;
 
  const FISH_ZONE_MAX_R = 2.15;
  const FISH_ZONE_MIN_Y = -1.35;
- const FISH_ZONE_MAX_Y = 1.45;
+ const FISH_ZONE_MAX_Y = 1.75;
  const MIN_CAMERA_CLEARANCE = 1.25;
 
  camera.position.set(0, 0.1, currentCameraRadius);
@@ -464,7 +464,7 @@
  tankGroup.add(new THREE.Points(moteGeo, moteMat));
 
  // 2. Shimmering Caustic Water Surface Disc + Meniscus Ring + Volumetric Underwater Sunbeams (丁達爾光束與水波焦散)
- const WATER_Y = 2.15;
+ const WATER_Y = 4.85;
  const WATER_R = Math.sqrt(TANK_RADIUS * TANK_RADIUS - WATER_Y * WATER_Y);
  const waterGeo = new THREE.CircleGeometry(WATER_R * 0.99, 64);
  waterGeo.rotateX(-Math.PI / 2);
@@ -577,10 +577,10 @@
  });
 
  const RAY_CONFIGS = [
- { x: -0.55, z: -0.35, w: 0.95, h: 3.6, rotY: 0.25, tiltZ: -0.14 },
- { x: 0.25, z: -0.2, w: 1.25, h: 3.8, rotY: -0.4, tiltZ: -0.11 },
- { x: 0.75, z: 0.3, w: 0.85, h: 3.4, rotY: 0.75, tiltZ: -0.16 },
- { x: -0.15, z: 0.55, w: 1.05, h: 3.5, rotY: 1.2, tiltZ: -0.12 }
+ { x: -0.55, z: -0.35, w: 1.05, h: 6.3, rotY: 0.25, tiltZ: -0.14 },
+ { x: 0.25, z: -0.2, w: 1.35, h: 6.5, rotY: -0.4, tiltZ: -0.11 },
+ { x: 0.75, z: 0.3, w: 0.95, h: 6.1, rotY: 0.75, tiltZ: -0.16 },
+ { x: -0.15, z: 0.55, w: 1.15, h: 6.2, rotY: 1.2, tiltZ: -0.12 }
  ];
  const godRays = [];
  for (const rc of RAY_CONFIGS) {
@@ -1770,7 +1770,7 @@
  bubbles.push({
  mesh: b,
  baseScale: s,
- speed: 0.28 + Math.random() * 0.30,
+ speed: 0.22 + Math.random() * 0.24,
  wobble: Math.random() * 10
  });
  }
@@ -2236,56 +2236,56 @@
  const jellyBellGeo = new THREE.LatheGeometry(jellyPoints, 22);
 
  const MARINE_SPECIES = [
- // Slow-living, meditative cruising speeds with gentle species-by-species differentiation:
+ // Ultra-calm, Zen slow-living cruising speeds with clear species-by-species differentiation:
  {
  name: '獅子魚', archetype: 'lionfish',
  body: 0x991b1b, belly: 0xfef2f2, stripe: 0xffffff, fin: 0xfca5a5, glow: 0xff5a5f,
- bodyScale: [1.5, 1.08, 0.56], baseScale: 0.58, speed: 0.16, sprintMult: 1.25, agility: 0.022 // 慢活優雅滑翔
+ bodyScale: [1.5, 1.08, 0.56], baseScale: 0.58, speed: 0.095, sprintMult: 1.22, agility: 0.018 // 極慢威武羽翼滑翔
  },
  {
  name: '海馬', archetype: 'seahorse',
  body: 0xf59e0b, belly: 0xfef08a, stripe: 0xd97706, fin: 0xfde047, glow: 0xfacc15,
- bodyScale: [1.0, 1.0, 1.0], baseScale: 0.62, speed: 0.12, sprintMult: 1.2, agility: 0.02 // 悠哉漫步懸浮
+ bodyScale: [1.0, 1.0, 1.0], baseScale: 0.62, speed: 0.075, sprintMult: 1.18, agility: 0.016 // 靜謐懸浮漫步
  },
  {
  name: '小丑魚', schooling: true, archetype: 'clownfish',
  body: 0xff5e1a, belly: 0xffedd5, stripe: 0xffffff, fin: 0xff7b29, glow: 0xff8c42,
- bodyScale: [1.55, 0.92, 0.52], tailFan: 1.08, baseScale: 0.48, speed: 0.32, sprintMult: 1.4, agility: 0.042 // 溫和輕快搖曳
+ bodyScale: [1.55, 0.92, 0.52], tailFan: 1.08, baseScale: 0.48, speed: 0.19, sprintMult: 1.35, agility: 0.032 // 溫柔輕晃中速
  },
  {
  name: '藍倒吊', schooling: true, archetype: 'tang',
  body: 0x1d4ed8, belly: 0x38bdf8, stripe: 0x0f172a, fin: 0xfacc15, glow: 0x38bdf8,
- bodyScale: [1.62, 0.98, 0.46], tailFan: 1.18, baseScale: 0.5, speed: 0.44, sprintMult: 1.5, agility: 0.052 // 穩健中速巡航
+ bodyScale: [1.62, 0.98, 0.46], tailFan: 1.18, baseScale: 0.5, speed: 0.26, sprintMult: 1.42, agility: 0.038 // 悠然中快巡航
  },
  {
  name: '神仙魚', archetype: 'angelfish',
  body: 0xe2e8f0, belly: 0xf8fafc, stripe: 0x1e293b, fin: 0xfbbf24, glow: 0x7dd3fc,
- bodyScale: [1.22, 1.25, 0.34], tailFan: 1.12, baseScale: 0.52, speed: 0.22, sprintMult: 1.3, agility: 0.028 // 靜謐帆鰭滑行
+ bodyScale: [1.22, 1.25, 0.34], tailFan: 1.12, baseScale: 0.52, speed: 0.13, sprintMult: 1.25, agility: 0.022 // 優雅帆鰭慢滑
  },
  {
  name: '海月水母', archetype: 'jellyfish',
  body: 0xc084fc, belly: 0xf3e8ff, stripe: 0xe879f9, fin: 0xd8b4fe, glow: 0xe879f9,
- bodyScale: [1.0, 1.0, 1.0], baseScale: 0.54, speed: 0.10, sprintMult: 1.12, agility: 0.016 // 夢幻極慢漂流
+ bodyScale: [1.0, 1.0, 1.0], baseScale: 0.54, speed: 0.06, sprintMult: 1.10, agility: 0.014 // 夢幻極慢漂浮
  },
  {
  name: '箱河豚', archetype: 'puffer',
  body: 0xfacc15, belly: 0xfef9c3, stripe: 0x1e293b, fin: 0xfde047, glow: 0xfef08a,
- bodyScale: [1.18, 1.15, 0.95], tailFan: 0.85, baseScale: 0.46, speed: 0.20, sprintMult: 1.28, agility: 0.032 // 呆萌慢速小碎步
+ bodyScale: [1.18, 1.15, 0.95], tailFan: 0.85, baseScale: 0.46, speed: 0.12, sprintMult: 1.24, agility: 0.025 // 呆萌慢速小碎步
  },
  {
  name: '海金魚', schooling: true, archetype: 'standard',
  body: 0xf43f5e, belly: 0xfdba74, stripe: 0xfecdd3, fin: 0xfb7185, glow: 0xff4d94,
- bodyScale: [1.75, 0.85, 0.46], tailFan: 1.32, baseScale: 0.46, speed: 0.40, sprintMult: 1.48, agility: 0.048 // 柔和群游
+ bodyScale: [1.75, 0.85, 0.46], tailFan: 1.32, baseScale: 0.46, speed: 0.24, sprintMult: 1.40, agility: 0.036 // 輕柔群游
  },
  {
  name: '日光燈魚', schooling: true, archetype: 'neon',
  body: 0x0ea5e9, belly: 0xf8fafc, stripe: 0xef4444, fin: 0x38bdf8, glow: 0x2dd4bf,
- bodyScale: [1.88, 0.78, 0.44], tailFan: 1.12, baseScale: 0.42, speed: 0.48, sprintMult: 1.55, agility: 0.058 // 輕盈靈動群泳
+ bodyScale: [1.88, 0.78, 0.44], tailFan: 1.12, baseScale: 0.42, speed: 0.29, sprintMult: 1.48, agility: 0.044 // 靈動微快群泳
  },
  {
  name: '角蝶魚', archetype: 'angelfish',
  body: 0xfef08a, belly: 0xffffff, stripe: 0x090d16, fin: 0xfacc15, glow: 0xfde047,
- bodyScale: [1.28, 1.2, 0.36], tailFan: 1.08, baseScale: 0.5, speed: 0.26, sprintMult: 1.35, agility: 0.034 // 悠閒滑翔
+ bodyScale: [1.28, 1.2, 0.36], tailFan: 1.08, baseScale: 0.5, speed: 0.155, sprintMult: 1.28, agility: 0.026 // 悠閒慢速滑翔
  }
  ];
 
@@ -2772,7 +2772,7 @@
  const m = new THREE.Mesh(pelletGeo, pelletMat);
  m.position.set(
  sx + (Math.random() - 0.5) * 0.28,
- WATER_Y - 0.05,
+ 2.25,
  sz + (Math.random() - 0.5) * 0.28
  );
  tankGroup.add(m);
@@ -3456,7 +3456,7 @@
  f.root.quaternion.slerp(uprightQuat, 0.14);
  }
 
- const beatMult = arch === 'puffer' ? 10.5 : (arch === 'lionfish' ? 4.8 : 6.8);
+ const beatMult = arch === 'puffer' ? 8.2 : (arch === 'lionfish' ? 3.8 : 5.2);
  f.swimPhase += dt * (beatMult + f.velocity.length() * 9.5);
  if (f.tailPivot) f.tailPivot.rotation.y = Math.sin(f.swimPhase) * (arch === 'puffer' ? 0.52 : 0.42);
  if (f.pecLPivot) f.pecLPivot.rotation.y = Math.sin(f.swimPhase * 0.85) * (arch === 'lionfish' ? 0.22 : 0.35);
