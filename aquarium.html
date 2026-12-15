@@ -1,2464 +1,2908 @@
 <!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>AR 球型玻璃水族箱</title>
-  <style>
-    * {
-      box-sizing: border-box;
-      user-select: none;
-      -webkit-user-select: none;
-      -webkit-touch-callout: none;
-    }
-    html, body {
-      margin: 0;
-      padding: 0;
-      width: 100%;
-      height: 100%;
-      height: 100dvh;
-      overflow: hidden;
-      background: #08121e;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
-    }
-    #camera-feed {
-      position: fixed;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      z-index: 0;
-      display: none;
-      transition: filter 0.6s ease;
-    }
-    #fallback-bg {
-      position: fixed;
-      inset: 0;
-      z-index: 0;
-      background: radial-gradient(circle at 30% 25%, #2a4b6c 0%, #15283c 45%, #09131f 100%);
-      overflow: hidden;
-      transition: background 0.8s ease;
-    }
-    #fallback-bg.night-bg {
-      background: radial-gradient(circle at 30% 25%, #0d1b2a 0%, #060d17 55%, #02050a 100%);
-    }
-    .bokeh {
-      position: absolute;
-      border-radius: 50%;
-      filter: blur(24px);
-      opacity: 0.45;
-      animation: floatBokeh 14s infinite ease-in-out alternate;
-    }
-    @keyframes floatBokeh {
-      0% { transform: translate(0, 0) scale(1); }
-      100% { transform: translate(30px, -40px) scale(1.18); }
-    }
-    #gl-canvas {
-      position: fixed;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      z-index: 1;
-      touch-action: none;
-    }
-    #hud {
-      position: fixed;
-      inset: 0;
-      z-index: 2;
-      pointer-events: none;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      padding: max(env(safe-area-inset-top, 12px), 12px) max(env(safe-area-inset-right, 14px), 14px) max(env(safe-area-inset-bottom, 14px), 14px) max(env(safe-area-inset-left, 14px), 14px);
-      transition: opacity 0.35s ease;
-    }
-    #hud.hud-hidden .hud-collapsible {
-      opacity: 0;
-      pointer-events: none !important;
-      transform: translateY(8px);
-    }
-    .hud-collapsible {
-      transition: opacity 0.3s ease, transform 0.3s ease;
-    }
-    .top-bar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-    }
-    .top-right-group {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      pointer-events: auto;
-    }
-    .badge {
-      background: rgba(15, 30, 48, 0.55);
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
-      border: 1px solid rgba(255, 255, 255, 0.22);
-      color: #eef7ff;
-      padding: 7px 12px;
-      border-radius: 999px;
-      font-size: 12px;
-      letter-spacing: 0.4px;
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
-      white-space: nowrap;
-    }
-    .badge.night-badge {
-      background: rgba(8, 16, 36, 0.72);
-      border-color: rgba(100, 220, 255, 0.45);
-      box-shadow: 0 0 16px rgba(56, 189, 248, 0.28);
-    }
-    .hint-pill {
-      align-self: center;
-      background: rgba(10, 22, 36, 0.5);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      color: rgba(255, 255, 255, 0.9);
-      padding: 6px 13px;
-      border-radius: 999px;
-      font-size: 11.5px;
-      text-align: center;
-      max-width: 92%;
-    }
-    .bottom-controls {
-      display: flex;
-      justify-content: center;
-      gap: 8px;
-      flex-wrap: wrap;
-      pointer-events: auto;
-    }
-    .btn {
-      background: rgba(18, 38, 60, 0.65);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      border: 1px solid rgba(255, 255, 255, 0.28);
-      color: #ffffff;
-      padding: 9px 13px;
-      border-radius: 999px;
-      font-size: 13px;
-      font-weight: 500;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
-      transition: transform 0.12s ease, background 0.2s ease;
-    }
-    .btn:active {
-      transform: scale(0.95);
-    }
-    .btn.active {
-      background: rgba(34, 150, 210, 0.65);
-      border-color: rgba(140, 220, 255, 0.7);
-    }
-    .btn.night-btn {
-      background: rgba(45, 35, 110, 0.75);
-      border-color: rgba(167, 139, 250, 0.75);
-    }
-    .btn-icon-mini {
-      padding: 7px 11px;
-      font-size: 12px;
-      opacity: 0.9;
-    }
-    @media (orientation: landscape) and (max-height: 520px) {
-      #hud {
-        padding: 8px max(env(safe-area-inset-right, 16px), 16px) 8px max(env(safe-area-inset-left, 16px), 16px);
-      }
-      .hint-pill {
-        display: none;
-      }
-      .btn {
-        padding: 7px 11px;
-        font-size: 12px;
-      }
-      .badge {
-        padding: 5px 10px;
-        font-size: 11.5px;
-      }
-    }
-  </style>
+ <meta charset="UTF-8" />
+ <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+ <meta name="mobile-web-app-capable" content="yes" />
+ <meta name="apple-mobile-web-app-capable" content="yes" />
+ <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+ <title>AR 球型玻璃水族箱</title>
+ <style>
+ * {
+ box-sizing: border-box;
+ user-select: none;
+ -webkit-user-select: none;
+ -webkit-touch-callout: none;
+ }
+ html, body {
+ margin: 0;
+ padding: 0;
+ width: 100%;
+ height: 100%;
+ height: 100dvh;
+ overflow: hidden;
+ background: #08121e;
+ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+ }
+ #camera-feed {
+ position: fixed;
+ inset: 0;
+ width: 100%;
+ height: 100%;
+ object-fit: cover;
+ z-index: 0;
+ display: none;
+ transition: filter 0.6s ease;
+ }
+ #fallback-bg {
+ position: fixed;
+ inset: 0;
+ z-index: 0;
+ background: radial-gradient(circle at 30% 25%, #2a4b6c 0%, #15283c 45%, #09131f 100%);
+ overflow: hidden;
+ transition: background 0.8s ease;
+ }
+ #fallback-bg.night-bg {
+ background: radial-gradient(circle at 30% 25%, #0d1b2a 0%, #060d17 55%, #02050a 100%);
+ }
+ .bokeh {
+ position: absolute;
+ border-radius: 50%;
+ filter: blur(24px);
+ opacity: 0.45;
+ animation: floatBokeh 14s infinite ease-in-out alternate;
+ }
+ @keyframes floatBokeh {
+ 0% { transform: translate(0, 0) scale(1); }
+ 100% { transform: translate(30px, -40px) scale(1.18); }
+ }
+ #gl-canvas {
+ position: fixed;
+ inset: 0;
+ width: 100%;
+ height: 100%;
+ z-index: 1;
+ touch-action: none;
+ }
+ #hud {
+ position: fixed;
+ inset: 0;
+ z-index: 2;
+ pointer-events: none;
+ display: flex;
+ flex-direction: column;
+ justify-content: space-between;
+ padding: max(env(safe-area-inset-top, 12px), 12px) max(env(safe-area-inset-right, 14px), 14px) max(env(safe-area-inset-bottom, 14px), 14px) max(env(safe-area-inset-left, 14px), 14px);
+ transition: opacity 0.35s ease;
+ }
+ #hud.hud-hidden .hud-collapsible {
+ opacity: 0;
+ pointer-events: none !important;
+ transform: translateY(8px);
+ }
+ .hud-collapsible {
+ transition: opacity 0.3s ease, transform 0.3s ease;
+ }
+ .top-bar {
+ display: flex;
+ justify-content: space-between;
+ align-items: center;
+ gap: 8px;
+ }
+ .top-right-group {
+ display: flex;
+ align-items: center;
+ gap: 8px;
+ pointer-events: auto;
+ }
+ .badge {
+ background: rgba(15, 30, 48, 0.55);
+ backdrop-filter: blur(10px);
+ -webkit-backdrop-filter: blur(10px);
+ border: 1px solid rgba(255, 255, 255, 0.22);
+ color: #eef7ff;
+ padding: 7px 12px;
+ border-radius: 999px;
+ font-size: 12px;
+ letter-spacing: 0.4px;
+ box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+ white-space: nowrap;
+ }
+ .badge.night-badge {
+ background: rgba(8, 16, 36, 0.72);
+ border-color: rgba(100, 220, 255, 0.45);
+ box-shadow: 0 0 16px rgba(56, 189, 248, 0.28);
+ }
+ .hint-pill {
+ align-self: center;
+ background: rgba(10, 22, 36, 0.5);
+ backdrop-filter: blur(8px);
+ -webkit-backdrop-filter: blur(8px);
+ border: 1px solid rgba(255, 255, 255, 0.16);
+ color: rgba(255, 255, 255, 0.9);
+ padding: 6px 13px;
+ border-radius: 999px;
+ font-size: 11.5px;
+ text-align: center;
+ max-width: 92%;
+ }
+ .bottom-controls {
+ display: flex;
+ justify-content: center;
+ gap: 8px;
+ flex-wrap: wrap;
+ pointer-events: auto;
+ }
+ .btn {
+ background: rgba(18, 38, 60, 0.65);
+ backdrop-filter: blur(12px);
+ -webkit-backdrop-filter: blur(12px);
+ border: 1px solid rgba(255, 255, 255, 0.28);
+ color: #ffffff;
+ padding: 9px 13px;
+ border-radius: 999px;
+ font-size: 13px;
+ font-weight: 500;
+ cursor: pointer;
+ display: inline-flex;
+ align-items: center;
+ gap: 5px;
+ box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+ transition: transform 0.12s ease, background 0.2s ease;
+ }
+ .btn:active {
+ transform: scale(0.95);
+ }
+ .btn.active {
+ background: rgba(34, 150, 210, 0.65);
+ border-color: rgba(140, 220, 255, 0.7);
+ }
+ .btn.night-btn {
+ background: rgba(45, 35, 110, 0.75);
+ border-color: rgba(167, 139, 250, 0.75);
+ }
+ .btn-icon-mini {
+ padding: 7px 11px;
+ font-size: 12px;
+ opacity: 0.9;
+ }
+ @media (orientation: landscape) and (max-height: 520px) {
+ #hud {
+ padding: 8px max(env(safe-area-inset-right, 16px), 16px) 8px max(env(safe-area-inset-left, 16px), 16px);
+ }
+ .hint-pill {
+ display: none;
+ }
+ .btn {
+ padding: 7px 11px;
+ font-size: 12px;
+ }
+ .badge {
+ padding: 5px 10px;
+ font-size: 11.5px;
+ }
+ }
+ </style>
 </head>
 <body>
-  <video id="camera-feed" autoplay playsinline muted></video>
-  <div id="fallback-bg">
-    <div class="bokeh" style="width:220px;height:220px;background:#3ea6ff;top:12%;left:15%;"></div>
-    <div class="bokeh" style="width:260px;height:260px;background:#26d0ce;bottom:18%;right:12%;animation-delay:-4s;"></div>
-    <div class="bokeh" style="width:180px;height:180px;background:#7b61ff;top:52%;left:58%;animation-delay:-8s;"></div>
-  </div>
-  <canvas id="gl-canvas"></canvas>
-
-  <div id="hud">
-    <div class="top-bar">
-      <div class="badge hud-collapsible" id="mode-badge">☀️ 白天模式 (自動)</div>
-      <div class="top-right-group">
-        <div class="badge hud-collapsible" id="status-badge">魚群：12 隻</div>
-        <button class="btn btn-icon-mini" id="btn-fullscreen" title="切換全螢幕與隱藏介面">⛶ 全螢幕</button>
-      </div>
-    </div>
-    <div class="hint-pill hud-collapsible" id="hint-text">海底造景：沉船・寶箱・羅馬柱・珊瑚礁・海膽海星・多種水草與擬真獅子魚</div>
-    <div class="bottom-controls hud-collapsible">
-      <button class="btn active" id="btn-camera">📷 AR 相機</button>
-      <button class="btn" id="btn-mode">🌓 自動日夜</button>
-      <button class="btn" id="btn-gyro">🧭 體感視角</button>
-      <button class="btn" id="btn-feed">🍤 撒飼料</button>
-      <button class="btn" id="btn-add-fish">🐠 新增海洋生物</button>
-    </div>
-  </div>
-
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
-      }
-    }
-  </script>
-
-  <script type="module">
-    import * as THREE from 'three';
-
-    const canvas = document.getElementById('gl-canvas');
-    const videoEl = document.getElementById('camera-feed');
-    const fallbackBg = document.getElementById('fallback-bg');
-    const hudEl = document.getElementById('hud');
-    const modeBadge = document.getElementById('mode-badge');
-    const statusBadge = document.getElementById('status-badge');
-    const hintText = document.getElementById('hint-text');
-    const btnFullscreen = document.getElementById('btn-fullscreen');
-    const btnCamera = document.getElementById('btn-camera');
-    const btnMode = document.getElementById('btn-mode');
-    const btnGyro = document.getElementById('btn-gyro');
-    const btnFeed = document.getElementById('btn-feed');
-    const btnAddFish = document.getElementById('btn-add-fish');
-
-    // Fullscreen & Immersive HUD Toggle
-    let immersiveActive = false;
-
-    function isNativeFullscreen() {
-      return !!(document.fullscreenElement || document.webkitFullscreenElement);
-    }
-
-    async function toggleFullscreenMode() {
-      const entering = !immersiveActive && !isNativeFullscreen();
-      if (entering) {
-        const docEl = document.documentElement;
-        try {
-          if (docEl.requestFullscreen) {
-            await docEl.requestFullscreen({ navigationUI: 'hide' });
-          } else if (docEl.webkitRequestFullscreen) {
-            await docEl.webkitRequestFullscreen();
-          }
-        } catch (err) {
-          window.scrollTo(0, 1);
-        }
-        immersiveActive = true;
-      } else {
-        try {
-          if (document.exitFullscreen && document.fullscreenElement) {
-            await document.exitFullscreen();
-          } else if (document.webkitExitFullscreen && document.webkitFullscreenElement) {
-            await document.webkitExitFullscreen();
-          }
-        } catch (err) {}
-        immersiveActive = false;
-      }
-      syncFullscreenUI();
-    }
-
-    function syncFullscreenUI() {
-      const active = immersiveActive || isNativeFullscreen();
-      immersiveActive = active;
-      if (active) {
-        hudEl.classList.add('hud-hidden');
-        btnFullscreen.classList.add('active');
-        btnFullscreen.textContent = '✕ 顯示選單';
-      } else {
-        hudEl.classList.remove('hud-hidden');
-        btnFullscreen.classList.remove('active');
-        btnFullscreen.textContent = '⛶ 全螢幕';
-      }
-      setTimeout(handleViewportResize, 180);
-    }
-
-    btnFullscreen.addEventListener('click', toggleFullscreenMode);
-    document.addEventListener('fullscreenchange', () => {
-      if (!isNativeFullscreen()) immersiveActive = false;
-      syncFullscreenUI();
-    });
-    document.addEventListener('webkitfullscreenchange', () => {
-      if (!isNativeFullscreen()) immersiveActive = false;
-      syncFullscreenUI();
-    });
-
-    // Offscreen canvas for sampling real-time camera luminance
-    const lumCanvas = document.createElement('canvas');
-    lumCanvas.width = 48;
-    lumCanvas.height = 48;
-    const lumCtx = lumCanvas.getContext('2d', { willReadFrequently: true });
-
-    let modeOverride = 'auto';
-    let isNight = false;
-    let nightFactor = 0.0;
-    let smoothedLuma = 140;
-    let lastLumaSampleTime = 0;
-
-    function sampleCameraBrightness(now) {
-      if (now - lastLumaSampleTime < 0.25) return;
-      lastLumaSampleTime = now;
-
-      if (cameraActive && videoEl.readyState >= 2 && videoEl.videoWidth > 0) {
-        lumCtx.drawImage(videoEl, 0, 0, 48, 48);
-        const data = lumCtx.getImageData(0, 0, 48, 48).data;
-        let sum = 0;
-        const pixels = data.length / 4;
-        for (let i = 0; i < data.length; i += 4) {
-          sum += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
-        }
-        const rawLuma = sum / pixels;
-        smoothedLuma += (rawLuma - smoothedLuma) * 0.35;
-      }
-
-      if (modeOverride === 'auto') {
-        if (!isNight && smoothedLuma < 68) {
-          setNightState(true);
-        } else if (isNight && smoothedLuma > 88) {
-          setNightState(false);
-        }
-      }
-    }
-
-    function setNightState(night) {
-      isNight = night;
-      updateModeUI();
-    }
-
-    function updateModeUI() {
-      const suffix = modeOverride === 'auto'
-        ? (cameraActive ? ` (亮度 ${Math.round(smoothedLuma)})` : ' (自動)')
-        : ' (手動)';
-
-      if (isNight) {
-        modeBadge.textContent = `🌙 夜間螢光${suffix}`;
-        modeBadge.classList.add('night-badge');
-        fallbackBg.classList.add('night-bg');
-      } else {
-        modeBadge.textContent = `☀️ 白天模式${suffix}`;
-        modeBadge.classList.remove('night-badge');
-        fallbackBg.classList.remove('night-bg');
-      }
-
-      if (modeOverride === 'auto') {
-        btnMode.textContent = '🌓 自動日夜';
-        btnMode.classList.remove('night-btn');
-      } else if (modeOverride === 'night') {
-        btnMode.textContent = '🌙 強制夜間';
-        btnMode.classList.add('night-btn');
-      } else {
-        btnMode.textContent = '☀️ 強制白天';
-        btnMode.classList.remove('night-btn');
-      }
-    }
-
-    btnMode.addEventListener('click', () => {
-      if (modeOverride === 'auto') {
-        modeOverride = 'night';
-        setNightState(true);
-      } else if (modeOverride === 'night') {
-        modeOverride = 'day';
-        setNightState(false);
-      } else {
-        modeOverride = 'auto';
-        if (cameraActive) {
-          setNightState(smoothedLuma < 75);
-        } else {
-          setNightState(false);
-        }
-      }
-      updateModeUI();
-    });
-
-    // Scene & Renderer
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.1, 100);
-
-    const TANK_RADIUS = 6.2;
-    const PORTRAIT_CAMERA_RADIUS = 4.35;
-    const LANDSCAPE_CAMERA_RADIUS = 2.75;
-    let currentCameraRadius = window.innerHeight >= window.innerWidth ? PORTRAIT_CAMERA_RADIUS : LANDSCAPE_CAMERA_RADIUS;
-
-    const FISH_ZONE_MAX_R = 2.15;
-    const FISH_ZONE_MIN_Y = -1.35;
-    const FISH_ZONE_MAX_Y = 1.45;
-    const MIN_CAMERA_CLEARANCE = 1.25;
-
-    camera.position.set(0, 0.1, currentCameraRadius);
-    camera.lookAt(0, 0, 0);
-
-    const renderer = new THREE.WebGLRenderer({
-      canvas,
-      alpha: true,
-      antialias: true,
-      powerPreference: 'high-performance'
-    });
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.22;
-
-    // Lighting
-    const hemiLight = new THREE.HemisphereLight(0xebf9ff, 0x214a66, 1.65);
-    scene.add(hemiLight);
-
-    const keyLight = new THREE.DirectionalLight(0xfffdf5, 2.35);
-    keyLight.position.set(4, 8, 5);
-    scene.add(keyLight);
-
-    const rimLight = new THREE.DirectionalLight(0x70dcff, 1.4);
-    rimLight.position.set(-5, -2, -4);
-    scene.add(rimLight);
-
-    // Aquarium Root Group
-    const tankGroup = new THREE.Group();
-    scene.add(tankGroup);
-
-    // 1. Subtle Underwater Atmospheric Tint Dome
-    const innerGlassGeo = new THREE.SphereGeometry(TANK_RADIUS, 64, 64);
-    const innerGlassMat = new THREE.MeshPhysicalMaterial({
-      color: 0x9ce8ff,
-      transparent: true,
-      opacity: 0.08,
-      roughness: 0.15,
-      metalness: 0.0,
-      depthWrite: false,
-      side: THREE.BackSide
-    });
-    const glassSphere = new THREE.Mesh(innerGlassGeo, innerGlassMat);
-    tankGroup.add(glassSphere);
-
-    // Floating water dust / bioluminescent plankton motes
-    const moteCount = 100;
-    const moteGeo = new THREE.BufferGeometry();
-    const motePositions = new Float32Array(moteCount * 3);
-    for (let i = 0; i < moteCount; i++) {
-      const r = 0.3 + Math.random() * 2.2;
-      const theta = Math.random() * Math.PI * 2;
-      const phi = Math.acos(2 * Math.random() - 1);
-      motePositions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
-      motePositions[i * 3 + 1] = THREE.MathUtils.clamp(r * Math.cos(phi), -1.6, 1.6);
-      motePositions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
-    }
-    moteGeo.setAttribute('position', new THREE.BufferAttribute(motePositions, 3));
-    const moteMat = new THREE.PointsMaterial({
-      color: 0xd9f9ff,
-      size: 0.036,
-      transparent: true,
-      opacity: 0.45,
-      depthWrite: false
-    });
-    tankGroup.add(new THREE.Points(moteGeo, moteMat));
-
-    // 2. Water Surface Disc
-    const WATER_Y = 2.15;
-    const WATER_R = Math.sqrt(TANK_RADIUS * TANK_RADIUS - WATER_Y * WATER_Y);
-    const waterGeo = new THREE.CircleGeometry(WATER_R * 0.99, 64);
-    waterGeo.rotateX(-Math.PI / 2);
-    const waterMat = new THREE.MeshPhysicalMaterial({
-      color: 0x7be0ff,
-      transparent: true,
-      opacity: 0.22,
-      roughness: 0.12,
-      metalness: 0.05,
-      side: THREE.DoubleSide,
-      depthWrite: false
-    });
-    const waterSurface = new THREE.Mesh(waterGeo, waterMat);
-    waterSurface.position.y = WATER_Y;
-    tankGroup.add(waterSurface);
-
-    // Ripples on water surface
-    const ripples = [];
-    function spawnRipple(x, z) {
-      const ringGeo = new THREE.RingGeometry(0.05, 0.1, 32);
-      ringGeo.rotateX(-Math.PI / 2);
-      const ringMat = new THREE.MeshBasicMaterial({
-        color: 0xd8f8ff,
-        transparent: true,
-        opacity: 0.85,
-        side: THREE.DoubleSide,
-        depthWrite: false
-      });
-      const ring = new THREE.Mesh(ringGeo, ringMat);
-      ring.position.set(x, WATER_Y - 0.01, z);
-      tankGroup.add(ring);
-      ripples.push({ mesh: ring, age: 0 });
-    }
-
-    // 3. Lush Tropical Reef & Aquarium Ornaments Seabed
-    const seabedGroup = new THREE.Group();
-    tankGroup.add(seabedGroup);
-    const FLOOR_BASE_Y = -1.95;
-    const nightGlowProps = [];
-
-    function getFloorY(x, z) {
-      const rSq = x * x + z * z;
-      return FLOOR_BASE_Y + rSq * 0.08;
-    }
-
-    // 3A. Dense River Stones, Coral Rocks & Colored Aquarium Gravel (110 pieces)
-    const pebbleColors = [0x8291a1, 0x9aa8b8, 0xc2b29e, 0x6b7c8f, 0x92a89c, 0xd1c2ad, 0xb8a389];
-    for (let i = 0; i < 110; i++) {
-      const r = Math.random() * 2.35;
-      const theta = Math.random() * Math.PI * 2;
-      const x = Math.cos(theta) * r;
-      const z = Math.sin(theta) * r;
-      const y = getFloorY(x, z);
-      const pSize = 0.065 + Math.random() * 0.145;
-      const pGeo = new THREE.IcosahedronGeometry(pSize, 1);
-      pGeo.scale(1.25 + Math.random() * 0.4, 0.5 + Math.random() * 0.22, 1.0);
-      const pMat = new THREE.MeshStandardMaterial({
-        color: pebbleColors[i % pebbleColors.length],
-        roughness: 0.72,
-        metalness: 0.04
-      });
-      const pebble = new THREE.Mesh(pGeo, pMat);
-      pebble.position.set(x, y, z);
-      pebble.rotation.set(Math.random() * 0.35, Math.random() * Math.PI, Math.random() * 0.35);
-      seabedGroup.add(pebble);
-    }
-
-    // Layered Coral Reef Boulders (多孔礁石底座)
-    function createReefRock(scale = 1.0) {
-      const rock = new THREE.Group();
-      const mat = new THREE.MeshStandardMaterial({ color: 0x6b7280, roughness: 0.85, metalness: 0.03 });
-      const parts = [
-        { pos: [0, 0.08, 0], s: [0.34, 0.18, 0.28] },
-        { pos: [0.16, 0.12, 0.06], s: [0.22, 0.16, 0.2] },
-        { pos: [-0.15, 0.1, -0.05], s: [0.24, 0.14, 0.19] },
-        { pos: [0.02, 0.19, -0.02], s: [0.18, 0.14, 0.16] }
-      ];
-      for (const p of parts) {
-        const g = new THREE.DodecahedronGeometry(1, 1);
-        g.scale(p.s[0], p.s[1], p.s[2]);
-        const m = new THREE.Mesh(g, mat);
-        m.position.set(...p.pos);
-        m.rotation.set(Math.random(), Math.random() * Math.PI, Math.random());
-        rock.add(m);
-      }
-      rock.scale.setScalar(scale);
-      return rock;
-    }
-    const REEF_ROCK_POS = [
-      { x: -0.95, z: -0.55, s: 1.05, rot: 0.4 },
-      { x: 0.92, z: -0.45, s: 0.95, rot: 1.9 },
-      { x: 0.0, z: -1.15, s: 1.15, rot: 2.6 }
-    ];
-    for (const rr of REEF_ROCK_POS) {
-      const m = createReefRock(rr.s);
-      m.position.set(rr.x, getFloorY(rr.x, rr.z), rr.z);
-      m.rotation.y = rr.rot;
-      seabedGroup.add(m);
-    }
-
-    // 3B. Aquarium Ornament 1: Sunken Treasure Chest (經典沉船寶箱＋金幣＋夜間微光珍珠寶石)
-    function createTreasureChest() {
-      const chest = new THREE.Group();
-      const woodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.65 });
-      const brassMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.28, metalness: 0.78 });
-      const goldMat = new THREE.MeshStandardMaterial({
-        color: 0xfacc15, roughness: 0.22, metalness: 0.85,
-        emissive: new THREE.Color(0xfef08a), emissiveIntensity: 0.15
-      });
-      nightGlowProps.push({ mat: goldMat, strength: 0.95 });
-
-      // Box Base
-      const base = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.22), woodMat);
-      base.position.y = 0.08;
-      chest.add(base);
-
-      // Brass trim bands on base
-      for (const bx of [-0.145, 0, 0.145]) {
-        const band = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.168, 0.228), brassMat);
-        band.position.set(bx, 0.08, 0);
-        chest.add(band);
-      }
-
-      // Gold coins pile inside
-      const coinMound = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 8), goldMat);
-      coinMound.scale.set(1.15, 0.45, 0.75);
-      coinMound.position.set(0, 0.16, 0);
-      chest.add(coinMound);
-
-      // Open arched lid
-      const lidPivot = new THREE.Group();
-      lidPivot.position.set(0, 0.16, -0.11);
-      lidPivot.rotation.x = -0.68;
-      const lidGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.32, 12, 1, false, 0, Math.PI);
-      lidGeo.rotateZ(Math.PI / 2);
-      const lid = new THREE.Mesh(lidGeo, woodMat);
-      lid.position.set(0, 0, 0.11);
-      lidPivot.add(lid);
-      for (const bx of [-0.145, 0, 0.145]) {
-        const lidBand = new THREE.Mesh(new THREE.CylinderGeometry(0.114, 0.114, 0.022, 12, 1, false, 0, Math.PI), brassMat);
-        lidBand.rotation.z = Math.PI / 2;
-        lidBand.position.set(bx, 0, 0.11);
-        lidPivot.add(lidBand);
-      }
-      chest.add(lidPivot);
-      return chest;
-    }
-    const chestMesh = createTreasureChest();
-    chestMesh.position.set(-0.62, getFloorY(-0.62, 0.38), 0.38);
-    chestMesh.rotation.y = 0.55;
-    seabedGroup.add(chestMesh);
-
-    // 3C. Aquarium Ornament 2: Sunken Classical Roman Pillars & Arch (沉沒古羅馬石柱遺跡)
-    function createRomanRuins() {
-      const ruins = new THREE.Group();
-      const stoneMat = new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.78 });
-      const mossMat = new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.85 });
-
-      function buildPillar(height, tiltZ = 0) {
-        const p = new THREE.Group();
-        const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.035, 0.13), stoneMat);
-        plinth.position.y = 0.017;
-        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.05, height, 12), stoneMat);
-        shaft.position.y = 0.035 + height * 0.5;
-        const capital = new THREE.Mesh(new THREE.BoxGeometry(0.135, 0.038, 0.135), stoneMat);
-        capital.position.y = 0.035 + height + 0.019;
-        const moss = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 6), mossMat);
-        moss.scale.set(1.2, 0.35, 1.1);
-        moss.position.y = 0.035 + height + 0.038;
-        p.add(plinth, shaft, capital, moss);
-        p.rotation.z = tiltZ;
-        return p;
-      }
-
-      const p1 = buildPillar(0.36, 0.04);
-      p1.position.set(-0.14, 0, 0);
-      const p2 = buildPillar(0.36, -0.05);
-      p2.position.set(0.14, 0, 0.03);
-      const lintel = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.048, 0.14), stoneMat);
-      lintel.position.set(0, 0.415, 0.015);
-      lintel.rotation.z = -0.03;
-
-      // Broken fallen column lying on sand
-      const fallen = buildPillar(0.24, Math.PI / 2 - 0.12);
-      fallen.position.set(0.05, 0.05, 0.16);
-      fallen.rotation.y = 0.45;
-
-      ruins.add(p1, p2, lintel, fallen);
-      return ruins;
-    }
-    const ruinsMesh = createRomanRuins();
-    ruinsMesh.position.set(0.05, getFloorY(0.05, -0.95), -0.95);
-    ruinsMesh.rotation.y = -0.15;
-    seabedGroup.add(ruinsMesh);
-
-    // 3D. Aquarium Ornament 3: Sunken Terracotta Amphora Vase & Scallop/Conch Shells (沉水陶罐與海螺貝殼)
-    function createSunkenAmphora() {
-      const pts = [
-        new THREE.Vector2(0.001, 0),
-        new THREE.Vector2(0.045, 0.02),
-        new THREE.Vector2(0.085, 0.11),
-        new THREE.Vector2(0.072, 0.2),
-        new THREE.Vector2(0.032, 0.26),
-        new THREE.Vector2(0.048, 0.3),
-        new THREE.Vector2(0.038, 0.3)
-      ];
-      const geo = new THREE.LatheGeometry(pts, 18);
-      const mat = new THREE.MeshStandardMaterial({ color: 0xc2410c, roughness: 0.72 });
-      const vase = new THREE.Mesh(geo, mat);
-      vase.rotation.z = 1.18; // Lying partially buried on its side
-      vase.position.y = 0.065;
-      return vase;
-    }
-    const amphora = createSunkenAmphora();
-    amphora.position.set(-0.92, getFloorY(-0.92, -0.15) + 0.04, -0.15);
-    amphora.rotation.y = 0.8;
-    seabedGroup.add(amphora);
-
-    // Spiral Conch & Fan Scallop Shells scattered on floor
-    function createConchShell(colorHex) {
-      const conch = new THREE.Group();
-      const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.38 });
-      for (let w = 0; w < 5; w++) {
-        const r = 0.042 * Math.pow(0.74, w);
-        const whorl = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), mat);
-        whorl.scale.set(1.3, 0.9, 1.0);
-        whorl.position.x = w * 0.024;
-        conch.add(whorl);
-      }
-      return conch;
-    }
-    const SHELL_SPOTS = [
-      { x: -0.25, z: 0.75, c: 0xfed7aa, rot: 0.6 },
-      { x: 0.72, z: 0.28, c: 0xfecdd3, rot: 2.1 },
-      { x: -0.68, z: -0.78, c: 0xfef3c7, rot: 1.3 },
-      { x: 0.38, z: 0.92, c: 0xe0e7ff, rot: 2.8 }
-    ];
-    for (const sh of SHELL_SPOTS) {
-      const cMesh = createConchShell(sh.c);
-      cMesh.position.set(sh.x, getFloorY(sh.x, sh.z) + 0.03, sh.z);
-      cMesh.rotation.y = sh.rot;
-      seabedGroup.add(cMesh);
-    }
-
-    // 3E. Sea Urchins (海膽 - 5 顆多色放射長棘海膽)
-    function createSeaUrchin(bodyColor, spineColor, glowColor, scale = 1.0) {
-      const urchin = new THREE.Group();
-      const testGeo = new THREE.SphereGeometry(0.11, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62);
-      testGeo.scale(1.0, 0.78, 1.0);
-      const testMat = new THREE.MeshStandardMaterial({
-        color: bodyColor, roughness: 0.45,
-        emissive: new THREE.Color(glowColor), emissiveIntensity: 0.0
-      });
-      nightGlowProps.push({ mat: testMat, strength: 0.6 });
-      urchin.add(new THREE.Mesh(testGeo, testMat));
-
-      const spineGeo = new THREE.ConeGeometry(0.0065, 0.19, 5);
-      spineGeo.translate(0, 0.095, 0);
-      const spineMat = new THREE.MeshStandardMaterial({
-        color: spineColor, roughness: 0.3, metalness: 0.15,
-        emissive: new THREE.Color(glowColor), emissiveIntensity: 0.0
-      });
-      nightGlowProps.push({ mat: spineMat, strength: 0.45 });
-
-      const dir = new THREE.Vector3();
-      const up = new THREE.Vector3(0, 1, 0);
-      for (let i = 0; i < 64; i++) {
-        const u = Math.random();
-        const v = Math.random() * 0.58;
-        const theta = u * Math.PI * 2;
-        const phi = v * Math.PI;
-        dir.set(Math.sin(phi) * Math.cos(theta), Math.cos(phi), Math.sin(phi) * Math.sin(theta)).normalize();
-        const spine = new THREE.Mesh(spineGeo, spineMat);
-        spine.position.copy(dir).multiplyScalar(0.075);
-        spine.position.y *= 0.78;
-        spine.quaternion.setFromUnitVectors(up, dir);
-        spine.scale.setScalar(0.8 + Math.random() * 0.45);
-        urchin.add(spine);
-      }
-      urchin.scale.setScalar(scale);
-      return urchin;
-    }
-
-    const URCHIN_SPECS = [
-      { x: 0.85, z: 0.82, body: 0x1e1b2e, spine: 0x4c1d95, glow: 0xa855f7, s: 0.95 },
-      { x: -1.02, z: 0.58, body: 0x2d0a18, spine: 0x9f1239, glow: 0xf43f5e, s: 0.84 },
-      { x: 0.45, z: -1.15, body: 0x0f172a, spine: 0x1e3a8a, glow: 0x38bdf8, s: 0.88 },
-      { x: -0.45, z: -1.18, body: 0x132a13, spine: 0x15803d, glow: 0x4ade80, s: 0.78 },
-      { x: 1.25, z: 0.15, body: 0x2e1065, spine: 0x7e22ce, glow: 0xe879f9, s: 0.82 }
-    ];
-    for (const u of URCHIN_SPECS) {
-      const mesh = createSeaUrchin(u.body, u.spine, u.glow, u.s);
-      mesh.position.set(u.x, getFloorY(u.x, u.z) + 0.02, u.z);
-      seabedGroup.add(mesh);
-    }
-
-    // 3F. Starfish (海星 - 6 隻五角立體海星＋鈣質白點)
-    function createStarfish(mainColor, bumpColor, glowColor, scale = 1.0) {
-      const star = new THREE.Group();
-      const armGeo = new THREE.ConeGeometry(0.048, 0.21, 8);
-      armGeo.scale(1.0, 1.0, 0.42);
-      armGeo.rotateX(Math.PI / 2);
-      armGeo.translate(0, 0.015, 0.085);
-
-      const starMat = new THREE.MeshStandardMaterial({
-        color: mainColor, roughness: 0.55,
-        emissive: new THREE.Color(glowColor), emissiveIntensity: 0.0
-      });
-      nightGlowProps.push({ mat: starMat, strength: 0.75 });
-
-      const bumpGeo = new THREE.SphereGeometry(0.0085, 6, 6);
-      const bumpMat = new THREE.MeshStandardMaterial({
-        color: bumpColor, roughness: 0.4,
-        emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.0
-      });
-      nightGlowProps.push({ mat: bumpMat, strength: 0.5 });
-
-      const discGeo = new THREE.SphereGeometry(0.055, 12, 10);
-      discGeo.scale(1.0, 0.42, 1.0);
-      const disc = new THREE.Mesh(discGeo, starMat);
-      disc.position.y = 0.016;
-      star.add(disc);
-
-      for (let a = 0; a < 5; a++) {
-        const angle = (a / 5) * Math.PI * 2;
-        const armGroup = new THREE.Group();
-        armGroup.rotation.y = angle;
-        const arm = new THREE.Mesh(armGeo, starMat);
-        arm.rotation.y = (Math.random() - 0.5) * 0.14;
-        armGroup.add(arm);
-
-        for (let b = 0; b < 4; b++) {
-          const dist = 0.035 + b * 0.036;
-          const bump = new THREE.Mesh(bumpGeo, bumpMat);
-          bump.position.set(0, 0.032 - b * 0.0035, dist);
-          armGroup.add(bump);
-        }
-        star.add(armGroup);
-      }
-      star.scale.setScalar(scale);
-      return star;
-    }
-
-    const STARFISH_SPECS = [
-      { x: -0.35, z: 1.08, c: 0xf97316, b: 0xffedd5, g: 0xfb923c, s: 1.05, rot: 0.4 },
-      { x: 1.12, z: -0.35, c: 0xe11d48, b: 0xffe4e6, g: 0xf43f5e, s: 0.92, rot: 1.8 },
-      { x: -0.22, z: -0.62, c: 0x0284c7, b: 0xe0f2fe, g: 0x38bdf8, s: 0.85, rot: 2.7 },
-      { x: 0.25, z: 1.32, c: 0xeab308, b: 0xfef9c3, g: 0xfacc15, s: 0.88, rot: 0.9 },
-      { x: -1.25, z: 0.12, c: 0xec4899, b: 0xfce7f3, g: 0xf472b6, s: 0.84, rot: 1.2 },
-      { x: 0.82, z: -0.95, c: 0x10b981, b: 0xd1fae5, g: 0x34d399, s: 0.8, rot: 2.2 }
-    ];
-    for (const st of STARFISH_SPECS) {
-      const mesh = createStarfish(st.c, st.b, st.g, st.s);
-      mesh.position.set(st.x, getFloorY(st.x, st.z) + 0.025, st.z);
-      mesh.rotation.y = st.rot;
-      mesh.rotation.x = -st.z * 0.12;
-      mesh.rotation.z = st.x * 0.12;
-      seabedGroup.add(mesh);
-    }
-
-    // 3G. Diverse Tropical Corals: Branching Staghorn, Tube Sponges & Brain Corals (鹿角珊瑚、管狀海綿與腦紋珊瑚)
-    function createBranchingCoral(colorHex, glowHex, scale = 1.0) {
-      const coral = new THREE.Group();
-      const mat = new THREE.MeshStandardMaterial({
-        color: colorHex, roughness: 0.52,
-        emissive: new THREE.Color(glowHex), emissiveIntensity: 0.0
-      });
-      nightGlowProps.push({ mat, strength: 0.85 });
-
-      function growBranch(parent, length, radius, depth) {
-        const geo = new THREE.CylinderGeometry(radius * 0.72, radius, length, 8);
-        geo.translate(0, length * 0.5, 0);
-        const branch = new THREE.Mesh(geo, mat);
-        parent.add(branch);
-
-        const tip = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.75, 8, 8), mat);
-        tip.position.y = length;
-        parent.add(tip);
-
-        if (depth > 0) {
-          for (let f = 0; f < 2; f++) {
-            const sub = new THREE.Group();
-            sub.position.y = length * (0.72 + f * 0.22);
-            sub.rotation.z = (f === 0 ? 1 : -1) * (0.38 + Math.random() * 0.22);
-            sub.rotation.y = Math.random() * Math.PI;
-            branch.add(sub);
-            growBranch(sub, length * 0.74, radius * 0.72, depth - 1);
-          }
-        }
-      }
-
-      for (let stem = 0; stem < 4; stem++) {
-        const rootStem = new THREE.Group();
-        rootStem.rotation.y = (stem / 4) * Math.PI * 2 + 0.3;
-        rootStem.rotation.z = 0.24;
-        coral.add(rootStem);
-        growBranch(rootStem, 0.23, 0.032, 2);
-      }
-      coral.scale.setScalar(scale);
-      return coral;
-    }
-
-    function createTubeSponge(colorHex, glowHex, scale = 1.0) {
-      const sponge = new THREE.Group();
-      const outerMat = new THREE.MeshStandardMaterial({
-        color: colorHex, roughness: 0.62, side: THREE.DoubleSide,
-        emissive: new THREE.Color(glowHex), emissiveIntensity: 0.0
-      });
-      const innerMat = new THREE.MeshBasicMaterial({ color: 0x1e1b4b });
-      nightGlowProps.push({ mat: outerMat, strength: 0.9 });
-
-      const heights = [0.28, 0.21, 0.24, 0.16, 0.19];
-      const offsets = [[0, 0], [0.055, 0.03], [-0.05, 0.04], [0.03, -0.055], [-0.04, -0.04]];
-      for (let i = 0; i < heights.length; i++) {
-        const h = heights[i];
-        const rTop = 0.032;
-        const rBot = 0.022;
-        const tubeGeo = new THREE.CylinderGeometry(rTop, rBot, h, 12, 1, true);
-        tubeGeo.translate(0, h * 0.5, 0);
-        const tube = new THREE.Mesh(tubeGeo, outerMat);
-        const rim = new THREE.Mesh(new THREE.TorusGeometry(rTop, 0.006, 6, 12), outerMat);
-        rim.rotation.x = Math.PI / 2;
-        rim.position.y = h;
-        const hole = new THREE.Mesh(new THREE.CircleGeometry(rTop * 0.85, 10), innerMat);
-        hole.rotation.x = -Math.PI / 2;
-        hole.position.y = h - 0.005;
-
-        const grp = new THREE.Group();
-        grp.add(tube, rim, hole);
-        grp.position.set(offsets[i][0], 0, offsets[i][1]);
-        grp.rotation.z = offsets[i][0] * 2.2;
-        grp.rotation.x = -offsets[i][1] * 2.2;
-        sponge.add(grp);
-      }
-      sponge.scale.setScalar(scale);
-      return sponge;
-    }
-
-    function createBrainCoral(colorHex, grooveHex, glowHex, scale = 1.0) {
-      const domeGeo = new THREE.SphereGeometry(0.16, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.55);
-      domeGeo.scale(1.15, 0.75, 1.05);
-      const pos = domeGeo.attributes.position;
-      const colors = new Float32Array(pos.count * 3);
-      const cRidge = new THREE.Color(colorHex);
-      const cGroove = new THREE.Color(grooveHex);
-      const cOut = new THREE.Color();
-
-      for (let i = 0; i < pos.count; i++) {
-        const vx = pos.getX(i);
-        const vy = pos.getY(i);
-        const vz = pos.getZ(i);
-        // Maze-like brain coral ridges
-        const maze = Math.sin(vx * 55 + Math.cos(vz * 45) * 2.2) * Math.cos(vy * 50 + vx * 30);
-        const disp = maze * 0.008;
-        pos.setXYZ(i, vx + vx * disp * 4, vy + Math.abs(disp), vz + vz * disp * 4);
-        cOut.copy(maze > 0 ? cRidge : cGroove);
-        colors[i * 3] = cOut.r;
-        colors[i * 3 + 1] = cOut.g;
-        colors[i * 3 + 2] = cOut.b;
-      }
-      domeGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-      domeGeo.computeVertexNormals();
-
-      const mat = new THREE.MeshStandardMaterial({
-        vertexColors: true, roughness: 0.55,
-        emissive: new THREE.Color(glowHex), emissiveIntensity: 0.0
-      });
-      nightGlowProps.push({ mat, strength: 0.8 });
-      const mesh = new THREE.Mesh(domeGeo, mat);
-      mesh.scale.setScalar(scale);
-      return mesh;
-    }
-
-    const CORAL_SPECS = [
-      { x: -1.18, z: -0.45, c: 0xf43f5e, g: 0xff4d94, s: 1.08 },
-      { x: 1.05, z: 0.42, c: 0xf97316, g: 0xfb923c, s: 0.98 },
-      { x: -0.15, z: 0.92, c: 0xa855f7, g: 0xd946ef, s: 0.95 },
-      { x: 0.65, z: -0.78, c: 0xec4899, g: 0xf472b6, s: 0.92 },
-      { x: -0.82, z: 0.88, c: 0xf59e0b, g: 0xfde047, s: 0.88 }
-    ];
-    for (const cr of CORAL_SPECS) {
-      const mesh = createBranchingCoral(cr.c, cr.g, cr.s);
-      mesh.position.set(cr.x, getFloorY(cr.x, cr.z), cr.z);
-      seabedGroup.add(mesh);
-    }
-
-    const SPONGE_SPECS = [
-      { x: 0.88, z: -0.12, c: 0xfbbf24, g: 0xfef08a, s: 1.0 },
-      { x: -0.52, z: -0.35, c: 0xc084fc, g: 0xe879f9, s: 0.92 },
-      { x: 0.12, z: 0.62, c: 0xfb7185, g: 0xfda4af, s: 0.88 }
-    ];
-    for (const spg of SPONGE_SPECS) {
-      const mesh = createTubeSponge(spg.c, spg.g, spg.s);
-      mesh.position.set(spg.x, getFloorY(spg.x, spg.z), spg.z);
-      seabedGroup.add(mesh);
-    }
-
-    const BRAIN_SPECS = [
-      { x: -0.25, z: 0.15, c: 0x4ade80, gr: 0x14532d, g: 0x22c55e, s: 1.05 },
-      { x: 0.68, z: 0.65, c: 0xfbbf24, gr: 0x78350f, g: 0xf59e0b, s: 0.92 }
-    ];
-    for (const br of BRAIN_SPECS) {
-      const mesh = createBrainCoral(br.c, br.gr, br.g, br.s);
-      mesh.position.set(br.x, getFloorY(br.x, br.z), br.z);
-      seabedGroup.add(mesh);
-    }
-
-    // 3H. Giant Tridacna Clam with Glowing Mantle & Pearl (硨磲貝與珍珠)
-    function createGiantClam() {
-      const clam = new THREE.Group();
-      const shellMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.45, side: THREE.DoubleSide });
-      const mantleMat = new THREE.MeshStandardMaterial({
-        color: 0x0ea5e9, roughness: 0.35,
-        emissive: new THREE.Color(0x38bdf8), emissiveIntensity: 0.0
-      });
-      nightGlowProps.push({ mat: mantleMat, strength: 1.15 });
-
-      const shellGeo = new THREE.SphereGeometry(0.18, 16, 12, 0, Math.PI, 0, Math.PI * 0.55);
-      shellGeo.scale(1.25, 0.55, 0.95);
-
-      const lowerShell = new THREE.Mesh(shellGeo, shellMat);
-      lowerShell.rotation.x = Math.PI;
-      lowerShell.position.y = 0.09;
-      clam.add(lowerShell);
-
-      const upperShell = new THREE.Mesh(shellGeo, shellMat);
-      upperShell.position.set(0, 0.09, -0.05);
-      upperShell.rotation.x = -0.58;
-      clam.add(upperShell);
-
-      const mantle = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.028, 8, 18, Math.PI), mantleMat);
-      mantle.rotation.x = Math.PI / 2;
-      mantle.position.set(0, 0.09, 0.02);
-      clam.add(mantle);
-
-      const pearlMat = new THREE.MeshPhysicalMaterial({
-        color: 0xffffff, roughness: 0.1, metalness: 0.1, clearcoat: 1.0,
-        emissive: new THREE.Color(0xe0f2fe), emissiveIntensity: 0.25
-      });
-      nightGlowProps.push({ mat: pearlMat, strength: 1.3 });
-      const pearl = new THREE.Mesh(new THREE.SphereGeometry(0.036, 14, 14), pearlMat);
-      pearl.position.set(0, 0.095, 0.02);
-      clam.add(pearl);
-
-      return clam;
-    }
-    const clamMesh = createGiantClam();
-    clamMesh.position.set(0.45, getFloorY(0.45, 0.25), 0.25);
-    clamMesh.rotation.y = -0.45;
-    seabedGroup.add(clamMesh);
-
-    // 4. Multi-Species Aquatic Flora (20 Lush Clusters across 5 Distinct Plant Varieties)
-    const seaweeds = [];
-
-    function createRibbonBlade(height, width, baseColorHex, tipColorHex) {
-      const segsY = 14;
-      const geo = new THREE.PlaneGeometry(width, height, 2, segsY);
-      geo.translate(0, height * 0.5, 0);
-
-      const pos = geo.attributes.position;
-      const colors = new Float32Array(pos.count * 3);
-      const cBase = new THREE.Color(baseColorHex);
-      const cTip = new THREE.Color(tipColorHex);
-      const cTemp = new THREE.Color();
-
-      for (let i = 0; i < pos.count; i++) {
-        const y = pos.getY(i);
-        const x = pos.getX(i);
-        const t = THREE.MathUtils.clamp(y / height, 0, 1);
-
-        const taper = Math.sin(Math.pow(t, 0.65) * Math.PI * 0.88) * 1.15 + (1 - t) * 0.25;
-        const ruffle = Math.sin(t * Math.PI * 5.0) * 0.02 * Math.sign(x);
-        pos.setX(i, x * taper + ruffle);
-        pos.setZ(i, Math.sin(t * Math.PI * 2.2) * 0.035);
-
-        cTemp.copy(cBase).lerp(cTip, Math.pow(t, 0.85));
-        colors[i * 3] = cTemp.r;
-        colors[i * 3 + 1] = cTemp.g;
-        colors[i * 3 + 2] = cTemp.b;
-      }
-      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-      geo.computeVertexNormals();
-
-      const mat = new THREE.MeshStandardMaterial({
-        vertexColors: true, roughness: 0.46, metalness: 0.04,
-        side: THREE.DoubleSide, transparent: true, opacity: 0.92
-      });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.userData.restPos = new Float32Array(pos.array);
-      mesh.userData.height = height;
-      return mesh;
-    }
-
-    function createBroadSwordLeaf(height, maxWidth) {
-      const segsY = 12;
-      const geo = new THREE.PlaneGeometry(maxWidth, height, 2, segsY);
-      geo.translate(0, height * 0.5, 0);
-      const pos = geo.attributes.position;
-      const colors = new Float32Array(pos.count * 3);
-      const cStem = new THREE.Color(0x14532d);
-      const cLeaf = new THREE.Color(0x4ade80);
-      const cTemp = new THREE.Color();
-
-      for (let i = 0; i < pos.count; i++) {
-        const y = pos.getY(i);
-        const x = pos.getX(i);
-        const t = THREE.MathUtils.clamp(y / height, 0, 1);
-        const widthProfile = t < 0.25 ? 0.18 : Math.sin(((t - 0.25) / 0.75) * Math.PI);
-        pos.setX(i, x * widthProfile);
-        pos.setZ(i, Math.abs(x) * 0.18 + Math.sin(t * Math.PI) * 0.06);
-
-        cTemp.copy(cStem).lerp(cLeaf, Math.pow(t, 0.7));
-        colors[i * 3] = cTemp.r;
-        colors[i * 3 + 1] = cTemp.g;
-        colors[i * 3 + 2] = cTemp.b;
-      }
-      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-      geo.computeVertexNormals();
-
-      const mat = new THREE.MeshStandardMaterial({
-        vertexColors: true, roughness: 0.42, side: THREE.DoubleSide
-      });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.userData.restPos = new Float32Array(pos.array);
-      mesh.userData.height = height;
-      return mesh;
-    }
-
-    function createRedStemPlant(height) {
-      const stemGroup = new THREE.Group();
-      const stemGeo = new THREE.CylinderGeometry(0.008, 0.013, height, 6);
-      stemGeo.translate(0, height * 0.5, 0);
-      const stemMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.5 });
-      stemGroup.add(new THREE.Mesh(stemGeo, stemMat));
-
-      const leafGeo = new THREE.CircleGeometry(0.032, 7);
-      leafGeo.scale(1.4, 0.65, 1.0);
-      leafGeo.translate(0.036, 0, 0);
-
-      const tiers = Math.floor(height / 0.11);
-      for (let k = 1; k <= tiers; k++) {
-        const t = k / tiers;
-        const y = t * height * 0.95;
-        const leafColor = new THREE.Color(0xb91c1c).lerp(new THREE.Color(0xfda4af), t);
-        const leafMat = new THREE.MeshStandardMaterial({
-          color: leafColor, roughness: 0.45, side: THREE.DoubleSide,
-          emissive: new THREE.Color(0xf43f5e), emissiveIntensity: 0.0
-        });
-        nightGlowProps.push({ mat: leafMat, strength: 0.35 });
-
-        for (const side of [0, Math.PI]) {
-          const leaf = new THREE.Mesh(leafGeo, leafMat);
-          leaf.position.y = y;
-          leaf.rotation.y = side + k * 0.95;
-          leaf.rotation.z = 0.25;
-          leaf.scale.setScalar(1.05 - t * 0.35);
-          stemGroup.add(leaf);
-        }
-      }
-      return stemGroup;
-    }
-
-    function createBladderKelp(height) {
-      const kelpGroup = new THREE.Group();
-      const blade = createRibbonBlade(height, 0.11, 0x115e59, 0x2dd4bf);
-      kelpGroup.add(blade);
-
-      const bladderGeo = new THREE.SphereGeometry(0.022, 8, 8);
-      const bladderMat = new THREE.MeshPhysicalMaterial({
-        color: 0x5eead4, roughness: 0.25,
-        emissive: new THREE.Color(0x2dd4bf), emissiveIntensity: 0.0
-      });
-      nightGlowProps.push({ mat: bladderMat, strength: 0.55 });
-
-      for (let b = 1; b <= 4; b++) {
-        const frac = b / 5;
-        const bladder = new THREE.Mesh(bladderGeo, bladderMat);
-        bladder.position.set((b % 2 === 0 ? 1 : -1) * 0.035, height * frac, 0);
-        kelpGroup.add(bladder);
-      }
-      return { group: kelpGroup, blade };
-    }
-
-    // Variety 5: Corkscrew Vallisneria (螺旋水草 - 螺旋扭轉細長綠葉)
-    function createCorkscrewBlade(height) {
-      const segsY = 18;
-      const geo = new THREE.PlaneGeometry(0.065, height, 2, segsY);
-      geo.translate(0, height * 0.5, 0);
-      const pos = geo.attributes.position;
-      const colors = new Float32Array(pos.count * 3);
-      const cBase = new THREE.Color(0x15803d);
-      const cTip = new THREE.Color(0xbef264);
-      const cTemp = new THREE.Color();
-
-      for (let i = 0; i < pos.count; i++) {
-        const y = pos.getY(i);
-        const x = pos.getX(i);
-        const t = THREE.MathUtils.clamp(y / height, 0, 1);
-        const twist = t * Math.PI * 5.5;
-        const width = x * (1.0 - t * 0.65);
-        pos.setX(i, Math.cos(twist) * width);
-        pos.setZ(i, Math.sin(twist) * width);
-
-        cTemp.copy(cBase).lerp(cTip, t);
-        colors[i * 3] = cTemp.r;
-        colors[i * 3 + 1] = cTemp.g;
-        colors[i * 3 + 2] = cTemp.b;
-      }
-      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-      geo.computeVertexNormals();
-
-      const mat = new THREE.MeshStandardMaterial({
-        vertexColors: true, roughness: 0.45, side: THREE.DoubleSide
-      });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.userData.restPos = new Float32Array(pos.array);
-      mesh.userData.height = height;
-      return mesh;
-    }
-
-    const PLANT_PALETTES = [
-      { base: 0x134e4a, tip: 0x5eead4 },
-      { base: 0x166534, tip: 0x86efac },
-      { base: 0x1e5631, tip: 0xa7f3d0 },
-      { base: 0x2d6a4f, tip: 0x95d5b2 }
-    ];
-
-    for (let c = 0; c < 20; c++) {
-      const clusterAngle = (c / 20) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
-      const clusterRad = 0.28 + Math.random() * 1.65;
-      const cx = Math.cos(clusterAngle) * clusterRad;
-      const cz = Math.sin(clusterAngle) * clusterRad;
-      const cy = getFloorY(cx, cz) - 0.01;
-      const variety = c % 5;
-
-      if (variety === 0) {
-        const pal = PLANT_PALETTES[c % PLANT_PALETTES.length];
-        for (let b = 0; b < 5; b++) {
-          const h = 0.9 + Math.random() * 1.2;
-          const blade = createRibbonBlade(h, 0.09, pal.base, pal.tip);
-          const ang = (b / 5) * Math.PI * 2;
-          blade.position.set(cx + Math.cos(ang) * 0.08, cy, cz + Math.sin(ang) * 0.08);
-          blade.rotation.y = ang + Math.random() * 0.6;
-          tankGroup.add(blade);
-          seaweeds.push({ mesh: blade, phase: c + b * 0.5, freq: 1.5, amp: 0.095 });
-        }
-      } else if (variety === 1) {
-        for (let b = 0; b < 5; b++) {
-          const h = 0.65 + Math.random() * 0.55;
-          const leaf = createBroadSwordLeaf(h, 0.22);
-          const ang = (b / 5) * Math.PI * 2 + 0.3;
-          leaf.position.set(cx + Math.cos(ang) * 0.05, cy, cz + Math.sin(ang) * 0.05);
-          leaf.rotation.y = ang;
-          leaf.rotation.z = 0.24;
-          tankGroup.add(leaf);
-          seaweeds.push({ mesh: leaf, phase: c * 0.8 + b, freq: 1.15, amp: 0.065 });
-        }
-      } else if (variety === 2) {
-        for (let s = 0; s < 4; s++) {
-          const h = 0.75 + Math.random() * 0.75;
-          const stem = createRedStemPlant(h);
-          const ang = (s / 4) * Math.PI * 2;
-          stem.position.set(cx + Math.cos(ang) * 0.09, cy, cz + Math.sin(ang) * 0.09);
-          tankGroup.add(stem);
-          seaweeds.push({ group: stem, phase: c + s * 0.7, freq: 1.4, amp: 0.07 });
-        }
-      } else if (variety === 3) {
-        for (let k = 0; k < 3; k++) {
-          const h = 1.1 + Math.random() * 0.95;
-          const kelp = createBladderKelp(h);
-          const ang = (k / 3) * Math.PI * 2;
-          kelp.group.position.set(cx + Math.cos(ang) * 0.09, cy, cz + Math.sin(ang) * 0.09);
-          kelp.group.rotation.y = ang;
-          tankGroup.add(kelp.group);
-          seaweeds.push({ mesh: kelp.blade, phase: c + k, freq: 1.6, amp: 0.11 });
-        }
-      } else {
-        for (let t = 0; t < 5; t++) {
-          const h = 0.8 + Math.random() * 0.85;
-          const cork = createCorkscrewBlade(h);
-          const ang = (t / 5) * Math.PI * 2;
-          cork.position.set(cx + Math.cos(ang) * 0.07, cy, cz + Math.sin(ang) * 0.07);
-          tankGroup.add(cork);
-          seaweeds.push({ mesh: cork, phase: c + t * 0.6, freq: 1.45, amp: 0.08 });
-        }
-      }
-    }
-
-    // 5. Rising Bubbles
-    const bubbles = [];
-    const bubbleGeo = new THREE.SphereGeometry(0.032, 10, 10);
-    const bubbleMat = new THREE.MeshPhysicalMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.55,
-      roughness: 0.08
-    });
-    for (let i = 0; i < 36; i++) {
-      const b = new THREE.Mesh(bubbleGeo, bubbleMat);
-      const s = 0.45 + Math.random() * 1.05;
-      b.scale.setScalar(s);
-      resetBubble(b, true);
-      tankGroup.add(b);
-      bubbles.push({ mesh: b, speed: 0.45 + Math.random() * 0.42, wobble: Math.random() * 10 });
-    }
-
-    function resetBubble(mesh, randomY = false) {
-      const r = Math.random() * 1.75;
-      const a = Math.random() * Math.PI * 2;
-      mesh.position.x = Math.cos(a) * r;
-      mesh.position.z = Math.sin(a) * r;
-      const minY = FLOOR_BASE_Y + (r * r) * 0.08 + 0.1;
-      mesh.position.y = randomY ? (minY + Math.random() * (WATER_Y - minY)) : minY;
-    }
-
-    function createGlowTexture() {
-      const c = document.createElement('canvas');
-      c.width = 128;
-      c.height = 128;
-      const ctx = c.getContext('2d');
-      const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
-      grad.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
-      grad.addColorStop(0.32, 'rgba(255, 255, 255, 0.42)');
-      grad.addColorStop(0.7, 'rgba(255, 255, 255, 0.1)');
-      grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, 128, 128);
-      return new THREE.CanvasTexture(c);
-    }
-    const glowTexture = createGlowTexture();
-
-    function createFishScaleTexture() {
-      const c = document.createElement('canvas');
-      c.width = 128;
-      c.height = 128;
-      const ctx = c.getContext('2d');
-      ctx.fillStyle = '#808080';
-      ctx.fillRect(0, 0, 128, 128);
-      const rows = 8;
-      const cols = 8;
-      const rw = 128 / cols;
-      const rh = 128 / rows;
-      for (let r = 0; r <= rows; r++) {
-        for (let col = 0; col <= cols; col++) {
-          const cx = (col + (r % 2) * 0.5) * rw;
-          const cy = r * rh;
-          const g = ctx.createRadialGradient(cx - 2, cy, 1, cx, cy, rw * 0.62);
-          g.addColorStop(0, '#ffffff');
-          g.addColorStop(0.7, '#a0a0a0');
-          g.addColorStop(1, '#404040');
-          ctx.fillStyle = g;
-          ctx.beginPath();
-          ctx.arc(cx, cy, rw * 0.6, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-      const tex = new THREE.CanvasTexture(c);
-      tex.wrapS = THREE.RepeatWrapping;
-      tex.wrapT = THREE.RepeatWrapping;
-      tex.repeat.set(3, 2);
-      return tex;
-    }
-    const fishScaleBump = createFishScaleTexture();
-
-    // Procedural Striped Ribbon Texture for Authentic Lionfish Fin Rays
-    function createLionfishRayTexture() {
-      const c = document.createElement('canvas');
-      c.width = 32;
-      c.height = 128;
-      const ctx = c.getContext('2d');
-      const bands = 10;
-      const bh = 128 / bands;
-      for (let i = 0; i < bands; i++) {
-        ctx.fillStyle = i % 2 === 0 ? '#7f1d1d' : '#fef2f2';
-        ctx.fillRect(0, i * bh, 32, bh);
-      }
-      // Translucent membrane edges
-      const mask = ctx.createLinearGradient(0, 0, 32, 0);
-      mask.addColorStop(0, 'rgba(255,255,255,0.25)');
-      mask.addColorStop(0.5, 'rgba(255,255,255,0.95)');
-      mask.addColorStop(1, 'rgba(255,255,255,0.25)');
-      ctx.globalCompositeOperation = 'destination-in';
-      ctx.fillStyle = mask;
-      ctx.fillRect(0, 0, 32, 128);
-      return new THREE.CanvasTexture(c);
-    }
-    const lionRayTex = createLionfishRayTexture();
-
-    // 6. Anatomically Detailed Lionfish & Marine Creatures Roster (10 Distinct Species)
-    const lathePoints = [];
-    const latheSteps = 22;
-    for (let i = 0; i <= latheSteps; i++) {
-      const t = i / latheSteps;
-      const x = (t - 0.48) * 0.36;
-      const radius = Math.sin(Math.pow(t, 0.72) * Math.PI) * 0.105 * (0.45 + 0.65 * Math.sin(t * Math.PI * 0.85));
-      lathePoints.push(new THREE.Vector2(Math.max(0.002, radius), x));
-    }
-    const baseFishTorsoGeo = new THREE.LatheGeometry(lathePoints, 24);
-    baseFishTorsoGeo.rotateZ(-Math.PI / 2);
-
-    const tailShape = new THREE.Shape();
-    tailShape.moveTo(0, 0);
-    tailShape.quadraticCurveTo(-0.07, 0.1, -0.19, 0.13);
-    tailShape.quadraticCurveTo(-0.13, 0.03, -0.11, 0);
-    tailShape.quadraticCurveTo(-0.13, -0.03, -0.19, -0.13);
-    tailShape.quadraticCurveTo(-0.07, -0.1, 0, 0);
-    const caudalFinGeo = new THREE.ShapeGeometry(tailShape, 14);
-
-    // Rounded fan tail for Lionfish
-    const fanTailShape = new THREE.Shape();
-    fanTailShape.moveTo(0, 0.02);
-    fanTailShape.quadraticCurveTo(-0.11, 0.12, -0.2, 0.08);
-    fanTailShape.quadraticCurveTo(-0.23, 0, -0.2, -0.08);
-    fanTailShape.quadraticCurveTo(-0.11, -0.12, 0, -0.02);
-    const fanTailGeo = new THREE.ShapeGeometry(fanTailShape, 14);
-
-    const dorsalShape = new THREE.Shape();
-    dorsalShape.moveTo(-0.05, 0);
-    dorsalShape.quadraticCurveTo(0.01, 0.095, -0.1, 0.105);
-    dorsalShape.quadraticCurveTo(-0.08, 0.035, -0.09, 0);
-    const dorsalFinGeo = new THREE.ShapeGeometry(dorsalShape, 12);
-
-    const pecShape = new THREE.Shape();
-    pecShape.moveTo(0, 0);
-    pecShape.quadraticCurveTo(-0.055, 0.05, -0.105, 0.028);
-    pecShape.quadraticCurveTo(-0.065, -0.028, 0, 0);
-    const pecFinGeo = new THREE.ShapeGeometry(pecShape, 10);
-
-    const angelSailTop = new THREE.Shape();
-    angelSailTop.moveTo(0.03, 0);
-    angelSailTop.quadraticCurveTo(0.01, 0.16, -0.18, 0.27);
-    angelSailTop.quadraticCurveTo(-0.08, 0.09, -0.08, 0);
-    const angelSailTopGeo = new THREE.ShapeGeometry(angelSailTop, 12);
-
-    const angelSailBot = new THREE.Shape();
-    angelSailBot.moveTo(0.03, 0);
-    angelSailBot.quadraticCurveTo(0.01, -0.16, -0.18, -0.27);
-    angelSailBot.quadraticCurveTo(-0.08, -0.09, -0.08, 0);
-    const angelSailBotGeo = new THREE.ShapeGeometry(angelSailBot, 12);
-
-    // Curved tapering ribbon-like fin ray for Lionfish (instead of straight stiff cones)
-    function createCurvedLionRayGeo(length, width, archBack) {
-      const geo = new THREE.PlaneGeometry(width, length, 2, 10);
-      geo.translate(0, length * 0.5, 0);
-      const pos = geo.attributes.position;
-      for (let i = 0; i < pos.count; i++) {
-        const y = pos.getY(i);
-        const x = pos.getX(i);
-        const t = y / length;
-        // Taper to a sharp needle tip while keeping webbed membrane near base
-        const widthProfile = t < 0.35 ? 1.0 : Math.max(0.06, 1.0 - (t - 0.35) / 0.65);
-        pos.setX(i, x * widthProfile - Math.pow(t, 1.8) * archBack);
-      }
-      geo.computeVertexNormals();
-      return geo;
-    }
-
-    const seahorseCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0.04, 0.16, 0),
-      new THREE.Vector3(0.02, 0.11, 0),
-      new THREE.Vector3(-0.03, 0.03, 0),
-      new THREE.Vector3(0.01, -0.06, 0),
-      new THREE.Vector3(0.03, -0.13, 0),
-      new THREE.Vector3(0.07, -0.16, 0),
-      new THREE.Vector3(0.05, -0.12, 0)
-    ]);
-    const seahorseBodyGeo = new THREE.TubeGeometry(seahorseCurve, 28, 0.026, 12, false);
-    const shPos = seahorseBodyGeo.attributes.position;
-    for (let i = 0; i < shPos.count; i++) {
-      const ringIdx = Math.floor(i / 13);
-      const t = ringIdx / 28;
-      const center = seahorseCurve.getPointAt(THREE.MathUtils.clamp(t, 0, 1));
-      let mult = 1.0;
-      if (t < 0.15) mult = 1.15;
-      else if (t < 0.25) mult = 0.72;
-      else if (t < 0.52) mult = 1.48;
-      else mult = THREE.MathUtils.lerp(0.95, 0.22, (t - 0.52) / 0.48);
-      shPos.setXYZ(
-        i,
-        center.x + (shPos.getX(i) - center.x) * mult,
-        center.y + (shPos.getY(i) - center.y) * mult,
-        center.z + (shPos.getZ(i) - center.z) * mult * 0.78
-      );
-    }
-    seahorseBodyGeo.computeVertexNormals();
-
-    const jellyPoints = [];
-    for (let i = 0; i <= 14; i++) {
-      const t = i / 14;
-      const angle = t * Math.PI * 0.56;
-      const r = Math.sin(angle) * 0.135;
-      const y = Math.cos(angle) * 0.11;
-      jellyPoints.push(new THREE.Vector2(r, y));
-    }
-    const jellyBellGeo = new THREE.LatheGeometry(jellyPoints, 22);
-
-    const MARINE_SPECIES = [
-      {
-        name: '獅子魚', archetype: 'lionfish',
-        body: 0x991b1b, belly: 0xfef2f2, stripe: 0xffffff, fin: 0xfca5a5, glow: 0xff5a5f,
-        bodyScale: [1.48, 1.06, 0.56], baseScale: 0.55, speed: 0.38
-      },
-      {
-        name: '海馬', archetype: 'seahorse',
-        body: 0xf59e0b, belly: 0xfef08a, stripe: 0xd97706, fin: 0xfde047, glow: 0xfacc15,
-        bodyScale: [1.0, 1.0, 1.0], baseScale: 0.62, speed: 0.34
-      },
-      {
-        name: '小丑魚', archetype: 'clownfish',
-        body: 0xff5e1a, belly: 0xffedd5, stripe: 0xffffff, fin: 0xff7b29, glow: 0xff8c42,
-        bodyScale: [1.55, 0.92, 0.52], tailFan: 1.08, baseScale: 0.48, speed: 0.62
-      },
-      {
-        name: '藍倒吊', archetype: 'tang',
-        body: 0x1d4ed8, belly: 0x38bdf8, stripe: 0x0f172a, fin: 0xfacc15, glow: 0x38bdf8,
-        bodyScale: [1.62, 0.98, 0.46], tailFan: 1.18, baseScale: 0.5, speed: 0.68
-      },
-      {
-        name: '神仙魚', archetype: 'angelfish',
-        body: 0xe2e8f0, belly: 0xf8fafc, stripe: 0x1e293b, fin: 0xfbbf24, glow: 0x7dd3fc,
-        bodyScale: [1.22, 1.25, 0.34], tailFan: 1.12, baseScale: 0.52, speed: 0.48
-      },
-      {
-        name: '海月水母', archetype: 'jellyfish',
-        body: 0xc084fc, belly: 0xf3e8ff, stripe: 0xe879f9, fin: 0xd8b4fe, glow: 0xe879f9,
-        bodyScale: [1.0, 1.0, 1.0], baseScale: 0.54, speed: 0.3
-      },
-      {
-        name: '箱河豚', archetype: 'puffer',
-        body: 0xfacc15, belly: 0xfef9c3, stripe: 0x1e293b, fin: 0xfde047, glow: 0xfef08a,
-        bodyScale: [1.18, 1.15, 0.95], tailFan: 0.85, baseScale: 0.46, speed: 0.45
-      },
-      {
-        name: '海金魚', archetype: 'standard',
-        body: 0xf43f5e, belly: 0xfdba74, stripe: 0xfecdd3, fin: 0xfb7185, glow: 0xff4d94,
-        bodyScale: [1.75, 0.85, 0.46], tailFan: 1.32, baseScale: 0.46, speed: 0.66
-      },
-      {
-        name: '日光燈魚', archetype: 'neon',
-        body: 0x0ea5e9, belly: 0xf8fafc, stripe: 0xef4444, fin: 0x38bdf8, glow: 0x2dd4bf,
-        bodyScale: [1.88, 0.78, 0.44], tailFan: 1.12, baseScale: 0.42, speed: 0.72
-      },
-      {
-        name: '角蝶魚', archetype: 'angelfish',
-        body: 0xfef08a, belly: 0xffffff, stripe: 0x090d16, fin: 0xfacc15, glow: 0xfde047,
-        bodyScale: [1.28, 1.2, 0.36], tailFan: 1.08, baseScale: 0.5, speed: 0.52
-      }
-    ];
-
-    const fishes = [];
-
-    function addEyesToHead(parent, eyeX, eyeY, eyeZ, scleraMat, irisColor, radius = 0.021) {
-      const scleraGeo = new THREE.SphereGeometry(radius, 12, 12);
-      const irisGeo = new THREE.SphereGeometry(radius * 0.74, 10, 10);
-      const irisMat = new THREE.MeshStandardMaterial({ color: irisColor, roughness: 0.25 });
-      const pupilGeo = new THREE.SphereGeometry(radius * 0.48, 8, 8);
-      const pupilMat = new THREE.MeshBasicMaterial({ color: 0x05070d });
-
-      for (const side of [1, -1]) {
-        const eye = new THREE.Group();
-        eye.add(new THREE.Mesh(scleraGeo, scleraMat));
-        const iris = new THREE.Mesh(irisGeo, irisMat);
-        iris.position.set(radius * 0.18, radius * 0.06, side * radius * 0.34);
-        const pupil = new THREE.Mesh(pupilGeo, pupilMat);
-        pupil.position.set(radius * 0.26, radius * 0.08, side * radius * 0.54);
-        eye.add(iris, pupil);
-        eye.position.set(eyeX, eyeY, side * eyeZ);
-        parent.add(eye);
-      }
-    }
-
-    function createFish(speciesIdx) {
-      const sp = MARINE_SPECIES[speciesIdx % MARINE_SPECIES.length];
-      const fishRoot = new THREE.Group();
-
-      const torsoMat = new THREE.MeshPhysicalMaterial({
-        vertexColors: true,
-        bumpMap: fishScaleBump,
-        bumpScale: 0.004,
-        roughness: 0.22,
-        metalness: 0.12,
-        iridescence: 0.65,
-        iridescenceIOR: 1.35,
-        clearcoat: 0.85,
-        clearcoatRoughness: 0.14,
-        emissive: new THREE.Color(sp.glow),
-        emissiveIntensity: 0.0
-      });
-
-      const finMat = new THREE.MeshPhysicalMaterial({
-        color: sp.fin,
-        roughness: 0.28,
-        transparent: true,
-        opacity: 0.82,
-        iridescence: 0.45,
-        side: THREE.DoubleSide,
-        emissive: new THREE.Color(sp.glow),
-        emissiveIntensity: 0.0
-      });
-
-      const scleraMat = new THREE.MeshStandardMaterial({
-        color: 0xf8fafc,
-        roughness: 0.15,
-        emissive: new THREE.Color(0xffffff),
-        emissiveIntensity: 0.0
-      });
-
-      let tailPivot = null;
-      let pecLPivot = null;
-      let pecRPivot = null;
-      let lionSpines = [];
-      let jellyBell = null;
-      let jellyTentacles = [];
-
-      if (sp.archetype === 'seahorse') {
-        const shGeo = seahorseBodyGeo.clone();
-        const pos = shGeo.attributes.position;
-        const colors = new Float32Array(pos.count * 3);
-        const cBody = new THREE.Color(sp.body);
-        const cBelly = new THREE.Color(sp.belly);
-        const cStripe = new THREE.Color(sp.stripe);
-        const cOut = new THREE.Color();
-
-        for (let i = 0; i < pos.count; i++) {
-          const vx = pos.getX(i);
-          const vy = pos.getY(i);
-          cOut.copy(vx < 0 ? cBelly : cBody);
-          if (Math.sin(vy * 95.0) > 0.55) {
-            cOut.lerp(cStripe, 0.55);
-          }
-          colors[i * 3] = cOut.r;
-          colors[i * 3 + 1] = cOut.g;
-          colors[i * 3 + 2] = cOut.b;
-        }
-        shGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-        shGeo.computeVertexNormals();
-
-        const shBody = new THREE.Mesh(shGeo, torsoMat);
-        fishRoot.add(shBody);
-
-        const snoutGeo = new THREE.CylinderGeometry(0.008, 0.014, 0.068, 10);
-        snoutGeo.rotateZ(-Math.PI / 2);
-        const snoutMat = new THREE.MeshStandardMaterial({
-          color: sp.body, roughness: 0.3,
-          emissive: new THREE.Color(sp.glow), emissiveIntensity: 0.0
-        });
-        const snout = new THREE.Mesh(snoutGeo, snoutMat);
-        snout.position.set(0.072, 0.145, 0);
-        fishRoot.add(snout);
-
-        const crownGeo = new THREE.ConeGeometry(0.018, 0.032, 6);
-        const crown = new THREE.Mesh(crownGeo, snoutMat);
-        crown.position.set(0.035, 0.192, 0);
-        fishRoot.add(crown);
-
-        addEyesToHead(fishRoot, 0.048, 0.155, 0.022, scleraMat, 0xd97706, 0.014);
-
-        tailPivot = new THREE.Group();
-        tailPivot.position.set(-0.042, 0.035, 0);
-        const shFinGeo = new THREE.PlaneGeometry(0.045, 0.065);
-        shFinGeo.translate(-0.022, 0, 0);
-        const shFin = new THREE.Mesh(shFinGeo, finMat);
-        tailPivot.add(shFin);
-        fishRoot.add(tailPivot);
-
-        pecLPivot = new THREE.Group();
-        pecLPivot.position.set(0.025, 0.135, 0.024);
-        pecLPivot.add(new THREE.Mesh(new THREE.CircleGeometry(0.015, 8), finMat));
-
-        pecRPivot = new THREE.Group();
-        pecRPivot.position.set(0.025, 0.135, -0.024);
-        pecRPivot.add(new THREE.Mesh(new THREE.CircleGeometry(0.015, 8), finMat));
-        fishRoot.add(pecLPivot, pecRPivot);
-
-      } else if (sp.archetype === 'jellyfish') {
-        const jGeo = jellyBellGeo.clone();
-        const pos = jGeo.attributes.position;
-        const colors = new Float32Array(pos.count * 3);
-        const cTop = new THREE.Color(sp.body);
-        const cRim = new THREE.Color(sp.belly);
-        const cOut = new THREE.Color();
-        for (let i = 0; i < pos.count; i++) {
-          const vy = pos.getY(i);
-          const mix = THREE.MathUtils.clamp((vy + 0.02) / 0.13, 0, 1);
-          cOut.copy(cRim).lerp(cTop, mix);
-          colors[i * 3] = cOut.r;
-          colors[i * 3 + 1] = cOut.g;
-          colors[i * 3 + 2] = cOut.b;
-        }
-        jGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-        jGeo.computeVertexNormals();
-
-        const jMat = new THREE.MeshPhysicalMaterial({
-          vertexColors: true, roughness: 0.12, transparent: true, opacity: 0.74,
-          iridescence: 0.7, side: THREE.DoubleSide,
-          emissive: new THREE.Color(sp.glow), emissiveIntensity: 0.0
-        });
-        jellyBell = new THREE.Mesh(jGeo, jMat);
-        fishRoot.add(jellyBell);
-
-        const coreGeo = new THREE.TorusGeometry(0.045, 0.012, 8, 18);
-        coreGeo.rotateX(Math.PI / 2);
-        const core = new THREE.Mesh(coreGeo, finMat);
-        core.position.y = 0.045;
-        fishRoot.add(core);
-
-        for (let t = 0; t < 8; t++) {
-          const ang = (t / 8) * Math.PI * 2;
-          const rad = t % 2 === 0 ? 0.03 : 0.085;
-          const len = t % 2 === 0 ? 0.24 : 0.32;
-          const tentGeo = new THREE.PlaneGeometry(0.014, len, 1, 8);
-          tentGeo.translate(0, -len * 0.5, 0);
-          const tent = new THREE.Mesh(tentGeo, finMat);
-          tent.position.set(Math.cos(ang) * rad, 0.01, Math.sin(ang) * rad);
-          tent.rotation.y = ang;
-          tent.userData.restPos = new Float32Array(tentGeo.attributes.position.array);
-          tent.userData.len = len;
-          fishRoot.add(tent);
-          jellyTentacles.push(tent);
-        }
-
-      } else if (sp.archetype === 'lionfish') {
-        // --- ANATOMICALLY AUTHENTIC VOLITAN LIONFISH (斑馬簑鮋) ---
-        // 1. Deeper, slightly humped scorpionfish torso with alternating wide & narrow maroon/cream vertical zebra bands + eye-bar
-        const torsoGeo = baseFishTorsoGeo.clone();
-        torsoGeo.scale(sp.bodyScale[0] * 0.65, sp.bodyScale[1], sp.bodyScale[2]);
-        const tPos = torsoGeo.attributes.position;
-        const tColors = new Float32Array(tPos.count * 3);
-        const cMaroon = new THREE.Color(0x7f1d1d);
-        const cRust = new THREE.Color(0xb91c1c);
-        const cCream = new THREE.Color(0xfef3c7);
-        const cOut = new THREE.Color();
-
-        for (let i = 0; i < tPos.count; i++) {
-          const vx = tPos.getX(i);
-          const vy = tPos.getY(i);
-          // Slight dorsal arch near head
-          if (vy > 0 && vx > -0.04 && vx < 0.08) {
-            tPos.setY(i, vy * 1.12);
-          }
-          // Multi-frequency zebra banding (wide maroon + thin cream + narrow dark sub-band)
-          const phase = vx * 72.0 - vy * 14.0;
-          const s1 = Math.sin(phase);
-          const s2 = Math.sin(phase * 2.0 + 0.6);
-          if (s1 > 0.1) {
-            cOut.copy(cMaroon).lerp(cRust, THREE.MathUtils.clamp((vy + 0.05) / 0.14, 0, 1));
-          } else if (s2 > 0.45) {
-            cOut.copy(cMaroon);
-          } else {
-            cOut.copy(cCream);
-          }
-          tColors[i * 3] = cOut.r;
-          tColors[i * 3 + 1] = cOut.g;
-          tColors[i * 3 + 2] = cOut.b;
-        }
-        torsoGeo.setAttribute('color', new THREE.BufferAttribute(tColors, 3));
-        torsoGeo.computeVertexNormals();
-        fishRoot.add(new THREE.Mesh(torsoGeo, torsoMat));
-
-        // 2. Supraorbital horn tentacles above eyes + Cheek barbels (獅子魚招牌眼上觸角與下顎鬚)
-        const hornMat = new THREE.MeshStandardMaterial({
-          map: lionRayTex, transparent: true, alphaTest: 0.1, side: THREE.DoubleSide,
-          emissive: new THREE.Color(sp.glow), emissiveIntensity: 0.0
-        });
-        const eyeX = 0.115 * sp.bodyScale[0] * 0.65;
-        const eyeY = 0.032 * sp.bodyScale[1];
-        const eyeZ = 0.072 * sp.bodyScale[2];
-        addEyesToHead(fishRoot, eyeX, eyeY, eyeZ, scleraMat, 0xf59e0b, 0.023);
-
-        for (const side of [1, -1]) {
-          // Supraorbital tentacle above each eye
-          const browTent = new THREE.Mesh(createCurvedLionRayGeo(0.085, 0.015, 0.025), hornMat);
-          browTent.position.set(eyeX + 0.005, eyeY + 0.022, side * (eyeZ * 0.78));
-          browTent.rotation.z = -0.15;
-          browTent.rotation.x = side * 0.18;
-          fishRoot.add(browTent);
-
-          // Cheek / jaw feathery barbel
-          const jawTent = new THREE.Mesh(createCurvedLionRayGeo(0.06, 0.014, 0.015), hornMat);
-          jawTent.position.set(eyeX + 0.022, -0.025, side * (eyeZ * 0.65));
-          jawTent.rotation.z = Math.PI - 0.35;
-          fishRoot.add(jawTent);
-        }
-
-        // 3. Striped Fan-like Wing Pectoral Fins (10 long curved banded rays fanning outward like butterfly wings!)
-        const rayMat = new THREE.MeshPhysicalMaterial({
-          map: lionRayTex,
-          roughness: 0.3,
-          transparent: true,
-          opacity: 0.92,
-          side: THREE.DoubleSide,
-          emissive: new THREE.Color(sp.glow),
-          emissiveIntensity: 0.0
-        });
-
-        pecLPivot = new THREE.Group();
-        pecLPivot.position.set(0.042, -0.012, 0.082 * sp.bodyScale[2]);
-
-        pecRPivot = new THREE.Group();
-        pecRPivot.position.set(0.042, -0.012, -0.082 * sp.bodyScale[2]);
-
-        for (const side of [1, -1]) {
-          const wingGroup = side === 1 ? pecLPivot : pecRPivot;
-          const rayCount = 10;
-          for (let w = 0; w < rayCount; w++) {
-            const wf = w / (rayCount - 1); // 0 = front/upper ray, 1 = rear/lower ray
-            const rLen = 0.24 + Math.sin(wf * Math.PI) * 0.075; // Longest in middle of fan
-            const rayGeo = createCurvedLionRayGeo(rLen, 0.022, 0.045);
-            const ray = new THREE.Mesh(rayGeo, rayMat);
-            // Spread outward laterally (around X) and sweep backward in a broad fan (around Z & Y)
-            ray.rotation.x = side * THREE.MathUtils.lerp(0.85, 1.38, Math.sin(wf * Math.PI * 0.85 + 0.2));
-            ray.rotation.z = THREE.MathUtils.lerp(-0.15, 1.45, wf);
-            ray.rotation.y = side * THREE.MathUtils.lerp(0.35, -0.45, wf);
-            wingGroup.add(ray);
-            lionSpines.push({ mesh: ray, baseZ: ray.rotation.z, phase: w * 0.45 + side });
-          }
-        }
-        fishRoot.add(pecLPivot, pecRPivot);
-
-        // 4. 13 Tall Curved Dorsal Venomous Spines (長短錯落、向後微彎的背棘冠)
-        for (let s = 0; s < 13; s++) {
-          const frac = s / 12;
-          const sLen = 0.2 + Math.sin(frac * Math.PI * 0.88 + 0.15) * 0.08;
-          const spineGeo = createCurvedLionRayGeo(sLen, 0.017, 0.042);
-          const spine = new THREE.Mesh(spineGeo, rayMat);
-          const sx = THREE.MathUtils.lerp(0.075, -0.095, frac);
-          const sy = 0.072 * sp.bodyScale[1] * Math.sin(frac * Math.PI * 0.8 + 0.25);
-          spine.position.set(sx, sy, 0);
-          spine.rotation.z = THREE.MathUtils.lerp(-0.22, 1.05, frac);
-          spine.rotation.x = (s % 2 === 0 ? 1 : -1) * 0.12; // Alternating left-right stagger like real lionfish!
-          fishRoot.add(spine);
-          lionSpines.push({ mesh: spine, baseZ: spine.rotation.z, phase: s * 0.55 });
-        }
-
-        // 5. Ventral & Anal Banded Spines + Delicate Translucent Spotted Tail
-        for (let v = 0; v < 5; v++) {
-          const vf = v / 4;
-          const vSpine = new THREE.Mesh(createCurvedLionRayGeo(0.13, 0.015, 0.025), rayMat);
-          vSpine.position.set(THREE.MathUtils.lerp(0.01, -0.09, vf), -0.068 * sp.bodyScale[1], 0);
-          vSpine.rotation.z = Math.PI - THREE.MathUtils.lerp(0.25, 0.85, vf);
-          fishRoot.add(vSpine);
-        }
-
-        tailPivot = new THREE.Group();
-        tailPivot.position.set(-0.155 * sp.bodyScale[0] * 0.65, 0, 0);
-        const lionTailMat = new THREE.MeshPhysicalMaterial({
-          color: 0xfef2f2, roughness: 0.25, transparent: true, opacity: 0.42,
-          side: THREE.DoubleSide, emissive: new THREE.Color(sp.glow), emissiveIntensity: 0.0
-        });
-        const lionTail = new THREE.Mesh(fanTailGeo, lionTailMat);
-        tailPivot.add(lionTail);
-        fishRoot.add(tailPivot);
-
-      } else {
-        // --- OTHER TORSO-BASED FISH (Clownfish, Blue Tang, Angelfish, Boxfish/Puffer, Anthias, Neon Tetra, Moorish Idol) ---
-        const torsoGeo = baseFishTorsoGeo.clone();
-        torsoGeo.scale(sp.bodyScale[0] * 0.65, sp.bodyScale[1], sp.bodyScale[2]);
-        const tPos = torsoGeo.attributes.position;
-        const tColors = new Float32Array(tPos.count * 3);
-        const cTop = new THREE.Color(sp.body);
-        const cBelly = new THREE.Color(sp.belly);
-        const cStripe = new THREE.Color(sp.stripe);
-        const cDarkTrim = new THREE.Color(0x0f172a);
-        const cOut = new THREE.Color();
-
-        for (let i = 0; i < tPos.count; i++) {
-          const vx = tPos.getX(i);
-          const vy = tPos.getY(i);
-          const vMix = THREE.MathUtils.clamp((vy + 0.08) / 0.16, 0, 1);
-          cOut.copy(cBelly).lerp(cTop, vMix);
-
-          if (sp.archetype === 'puffer') {
-            const spotWave = Math.sin(vx * 95.0) * Math.cos(vy * 95.0);
-            if (spotWave > 0.52) {
-              cOut.copy(cStripe);
-            }
-          } else if (sp.archetype === 'clownfish') {
-            const d1 = Math.abs(vx - 0.005);
-            const d2 = Math.abs(vx - 0.085);
-            const d3 = Math.abs(vx + 0.095);
-            if (d1 < 0.016 || d2 < 0.012 || d3 < 0.01) {
-              cOut.copy(cStripe);
-            } else if (d1 < 0.022 || d2 < 0.017 || d3 < 0.015) {
-              cOut.copy(cDarkTrim);
-            }
-          } else if (sp.archetype === 'tang') {
-            if (vy > 0.005 && vx > -0.06 && vx < 0.12 && (vy + vx * 0.25 > 0.02)) {
-              cOut.lerp(cStripe, 0.85);
-            }
-          } else if (sp.archetype === 'neon') {
-            if (Math.abs(vy - 0.005) < 0.016) {
-              cOut.setHex(0x38bdf8);
-            } else if (vx < 0.01 && vy < 0.005) {
-              cOut.copy(cStripe);
-            }
-          } else {
-            if ((vx > -0.015 && vx < 0.025) || (vx > 0.075 && vx < 0.095)) {
-              cOut.lerp(cStripe, 0.88);
-            }
-          }
-          tColors[i * 3] = cOut.r;
-          tColors[i * 3 + 1] = cOut.g;
-          tColors[i * 3 + 2] = cOut.b;
-        }
-        torsoGeo.setAttribute('color', new THREE.BufferAttribute(tColors, 3));
-        torsoGeo.computeVertexNormals();
-
-        const torso = new THREE.Mesh(torsoGeo, torsoMat);
-        fishRoot.add(torso);
-
-        const eyeX = 0.115 * sp.bodyScale[0] * 0.65;
-        const eyeY = 0.024 * sp.bodyScale[1];
-        const eyeZ = 0.072 * sp.bodyScale[2];
-        const irisHue = sp.archetype === 'clownfish' ? 0xf59e0b : (sp.archetype === 'tang' ? 0xef4444 : 0x38bdf8);
-        addEyesToHead(fishRoot, eyeX, eyeY, eyeZ, scleraMat, irisHue, sp.archetype === 'puffer' ? 0.025 : 0.021);
-
-        tailPivot = new THREE.Group();
-        tailPivot.position.set(-0.155 * sp.bodyScale[0] * 0.65, 0, 0);
-        const tailMesh = new THREE.Mesh(caudalFinGeo, finMat);
-        const fan = sp.tailFan || 1.1;
-        tailMesh.scale.set(fan, fan, 1);
-        tailPivot.add(tailMesh);
-        fishRoot.add(tailPivot);
-
-        pecLPivot = new THREE.Group();
-        pecLPivot.position.set(0.035, -0.015, 0.088 * sp.bodyScale[2]);
-        const pecL = new THREE.Mesh(pecFinGeo, finMat);
-        pecL.rotation.y = -0.45;
-        pecLPivot.add(pecL);
-
-        pecRPivot = new THREE.Group();
-        pecRPivot.position.set(0.035, -0.015, -0.088 * sp.bodyScale[2]);
-        const pecR = new THREE.Mesh(pecFinGeo, finMat);
-        pecR.rotation.y = 0.45;
-        pecRPivot.add(pecR);
-        fishRoot.add(pecLPivot, pecRPivot);
-
-        if (sp.archetype === 'angelfish') {
-          const topSail = new THREE.Mesh(angelSailTopGeo, finMat);
-          topSail.position.set(0.0, 0.068 * sp.bodyScale[1], 0);
-          const botSail = new THREE.Mesh(angelSailBotGeo, finMat);
-          botSail.position.set(0.0, -0.068 * sp.bodyScale[1], 0);
-          fishRoot.add(topSail, botSail);
-        } else {
-          const dorsal = new THREE.Mesh(dorsalFinGeo, finMat);
-          dorsal.position.set(0.01, 0.072 * sp.bodyScale[1], 0);
-          const ventral = new THREE.Mesh(dorsalFinGeo, finMat);
-          ventral.scale.set(0.75, -0.7, 1);
-          ventral.position.set(-0.02, -0.068 * sp.bodyScale[1], 0);
-          fishRoot.add(dorsal, ventral);
-        }
-      }
-
-      const auraMat = new THREE.SpriteMaterial({
-        map: glowTexture,
-        color: new THREE.Color(sp.glow),
-        transparent: true,
-        opacity: 0.0,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false
-      });
-      const auraSprite = new THREE.Sprite(auraMat);
-      auraSprite.scale.set(0.68, 0.44, 1);
-      fishRoot.add(auraSprite);
-
-      const scale = sp.baseScale * (0.9 + Math.random() * 0.22);
-      fishRoot.scale.setScalar(scale);
-
-      const pos = randomPointInWater();
-      fishRoot.position.copy(pos);
-      tankGroup.add(fishRoot);
-
-      const fishData = {
-        species: sp,
-        root: fishRoot,
-        torsoMat,
-        finMat,
-        scleraMat,
-        auraSprite,
-        auraMat,
-        tailPivot,
-        pecLPivot,
-        pecRPivot,
-        lionSpines,
-        jellyBell,
-        jellyTentacles,
-        velocity: new THREE.Vector3((Math.random() - 0.5) * 0.55, (Math.random() - 0.5) * 0.2, (Math.random() - 0.5) * 0.55),
-        target: randomPointInWater(),
-        speed: sp.speed * (0.88 + Math.random() * 0.25),
-        swimPhase: Math.random() * Math.PI * 2,
-        glowPhase: Math.random() * Math.PI * 2,
-        attractPoint: null,
-        attractTimer: 0
-      };
-      fishes.push(fishData);
-      statusBadge.textContent = `魚群：${fishes.length} 隻`;
-    }
-
-    function randomPointInWater() {
-      for (let tries = 0; tries < 25; tries++) {
-        const angle = Math.random() * Math.PI * 2;
-        const rad = 0.15 + Math.random() * (FISH_ZONE_MAX_R - 0.15);
-        const x = Math.cos(angle) * rad;
-        const z = Math.sin(angle) * rad;
-        const y = FISH_ZONE_MIN_Y + Math.random() * (FISH_ZONE_MAX_Y - FISH_ZONE_MIN_Y);
-        const p = new THREE.Vector3(x, y, z);
-        if (p.length() <= FISH_ZONE_MAX_R) {
-          return p;
-        }
-      }
-      return new THREE.Vector3(0, 0, 0);
-    }
-
-    const INITIAL_ROSTER = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1];
-    for (const idx of INITIAL_ROSTER) {
-      createFish(idx);
-    }
-
-    // 7. Food Pellets
-    const pellets = [];
-    const pelletGeo = new THREE.SphereGeometry(0.03, 8, 8);
-    const pelletMat = new THREE.MeshStandardMaterial({
-      color: 0xd97706,
-      roughness: 0.6,
-      emissive: 0xfbbf24,
-      emissiveIntensity: 0.0
-    });
-
-    function dropFoodAt(x, z) {
-      const clampedR = Math.min(Math.hypot(x, z), FISH_ZONE_MAX_R * 0.85);
-      const ang = Math.atan2(z, x);
-      const sx = Math.cos(ang) * clampedR;
-      const sz = Math.sin(ang) * clampedR;
-
-      spawnRipple(sx, sz);
-      for (let i = 0; i < 6; i++) {
-        const m = new THREE.Mesh(pelletGeo, pelletMat);
-        m.position.set(
-          sx + (Math.random() - 0.5) * 0.28,
-          WATER_Y - 0.05,
-          sz + (Math.random() - 0.5) * 0.28
-        );
-        tankGroup.add(m);
-        pellets.push({ mesh: m, sinkSpeed: 0.2 + Math.random() * 0.1 });
-      }
-    }
-
-    // 8. Touch / Drag Orbit + Tap Interaction
-    let isDragging = false;
-    let prevPointer = { x: 0, y: 0 };
-    let downPos = { x: 0, y: 0 };
-    let manualYaw = 0;
-    let manualPitch = 0;
-
-    canvas.addEventListener('pointerdown', (e) => {
-      isDragging = true;
-      prevPointer = { x: e.clientX, y: e.clientY };
-      downPos = { x: e.clientX, y: e.clientY };
-    });
-
-    canvas.addEventListener('pointermove', (e) => {
-      if (!isDragging) return;
-      const dx = e.clientX - prevPointer.x;
-      const dy = e.clientY - prevPointer.y;
-      prevPointer = { x: e.clientX, y: e.clientY };
-
-      manualYaw -= dx * 0.0055;
-      manualPitch = THREE.MathUtils.clamp(manualPitch - dy * 0.0045, -0.95, 0.95);
-    });
-
-    canvas.addEventListener('pointerup', (e) => {
-      isDragging = false;
-      const dist = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
-      if (dist > 10) return;
-
-      const toViewer = camera.position.clone().setY(0).normalize();
-      const focusCenter = toViewer.multiplyScalar(0.85);
-
-      if (e.clientY < window.innerHeight * 0.45) {
-        dropFoodAt(focusCenter.x, focusCenter.z);
-      } else {
-        const targetPt = focusCenter.clone();
-        targetPt.y = THREE.MathUtils.clamp((0.5 - e.clientY / window.innerHeight) * 2.2, FISH_ZONE_MIN_Y + 0.2, FISH_ZONE_MAX_Y - 0.2);
-        fishes.forEach((f) => {
-          f.attractPoint = targetPt.clone().add(
-            new THREE.Vector3((Math.random() - 0.5) * 0.55, (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.55)
-          );
-          f.attractTimer = 4.0;
-        });
-      }
-    });
-
-    // 9. Camera Background Setup
-    let cameraActive = false;
-    let currentStream = null;
-
-    async function enableCamera() {
-      try {
-        if (currentStream) {
-          currentStream.getTracks().forEach((t) => t.stop());
-        }
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' } },
-          audio: false
-        });
-        currentStream = stream;
-        videoEl.srcObject = stream;
-        await videoEl.play();
-        videoEl.style.display = 'block';
-        fallbackBg.style.display = 'none';
-        cameraActive = true;
-        btnCamera.classList.add('active');
-        btnCamera.textContent = '📷 AR 相機中';
-        updateModeUI();
-      } catch (err) {
-        disableCamera();
-      }
-    }
-
-    function disableCamera() {
-      if (currentStream) {
-        currentStream.getTracks().forEach((t) => t.stop());
-        currentStream = null;
-      }
-      videoEl.style.display = 'none';
-      fallbackBg.style.display = 'block';
-      cameraActive = false;
-      btnCamera.classList.remove('active');
-      btnCamera.textContent = '🌌 散景背景';
-      updateModeUI();
-    }
-
-    btnCamera.addEventListener('click', () => {
-      if (cameraActive) disableCamera();
-      else enableCamera();
-    });
-
-    enableCamera();
-
-    // 10. Full 3D Device Orientation
-    let gyroEnabled = false;
-    let hasGyroData = false;
-    let baseAlpha = null;
-    const deviceEuler = new THREE.Euler();
-    const deviceQuat = new THREE.Quaternion();
-    const screenTransform = new THREE.Quaternion();
-    const worldFix = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
-
-    function handleOrientation(event) {
-      if (!gyroEnabled || event.alpha === null || event.beta === null || event.gamma === null) return;
-      hasGyroData = true;
-      btnGyro.textContent = '🧭 體感追蹤中';
-
-      if (baseAlpha === null) {
-        baseAlpha = event.alpha;
-      }
-
-      const alpha = THREE.MathUtils.degToRad(event.alpha - baseAlpha);
-      const beta = THREE.MathUtils.degToRad(event.beta);
-      const gamma = THREE.MathUtils.degToRad(event.gamma);
-
-      const orientAngle = (window.screen && window.screen.orientation)
-        ? THREE.MathUtils.degToRad(window.screen.orientation.angle || 0)
-        : THREE.MathUtils.degToRad(window.orientation || 0);
-
-      deviceEuler.set(beta, alpha, -gamma, 'YXZ');
-      deviceQuat.setFromEuler(deviceEuler);
-      deviceQuat.multiply(worldFix);
-      screenTransform.setFromAxisAngle(new THREE.Vector3(0, 0, 1), -orientAngle);
-      deviceQuat.multiply(screenTransform);
-    }
-
-    async function requestGyro() {
-      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-        try {
-          const perm = await DeviceOrientationEvent.requestPermission();
-          if (perm !== 'granted') {
-            hintText.textContent = '未授權體感權限，可改用手指滑動環視魚缸';
-            return false;
-          }
-        } catch (e) {
-          hintText.textContent = '體感授權失敗（需使用 HTTPS 網址開啟）';
-          return false;
-        }
-      }
-      gyroEnabled = true;
-      baseAlpha = null;
-      hasGyroData = false;
-      btnGyro.classList.add('active');
-      window.addEventListener('deviceorientation', handleOrientation, true);
-      window.addEventListener('deviceorientationabsolute', handleOrientation, true);
-
-      setTimeout(() => {
-        if (gyroEnabled && !hasGyroData) {
-          hintText.textContent = '偵測不到陀螺儀訊號（請確認使用 HTTPS 開啟或直接滑動螢幕）';
-        }
-      }, 1500);
-      return true;
-    }
-
-    btnGyro.addEventListener('click', async () => {
-      if (gyroEnabled) {
-        gyroEnabled = false;
-        hasGyroData = false;
-        baseAlpha = null;
-        btnGyro.classList.remove('active');
-        btnGyro.textContent = '🧭 體感視角';
-        window.removeEventListener('deviceorientation', handleOrientation, true);
-        window.removeEventListener('deviceorientationabsolute', handleOrientation, true);
-      } else {
-        await requestGyro();
-      }
-    });
-
-    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission !== 'function') {
-      requestGyro();
-    }
-
-    // Bottom Action Buttons
-    btnFeed.addEventListener('click', () => {
-      const toViewer = camera.position.clone().setY(0).normalize();
-      const pos = toViewer.multiplyScalar(0.75);
-      dropFoodAt(pos.x, pos.z);
-    });
-
-    let nextSpeciesCursor = 0;
-    btnAddFish.addEventListener('click', () => {
-      if (fishes.length >= 32) return;
-      const spIdx = nextSpeciesCursor % MARINE_SPECIES.length;
-      nextSpeciesCursor++;
-      createFish(spIdx);
-      const addedName = MARINE_SPECIES[spIdx].name;
-      hintText.textContent = `已加入「${addedName}」！目前共有 ${fishes.length} 隻海洋生物`;
-    });
-
-    function handleViewportResize() {
-      const w = window.innerWidth;
-      const h = window.innerHeight;
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
-    }
-    window.addEventListener('resize', handleViewportResize);
-    window.addEventListener('orientationchange', () => setTimeout(handleViewportResize, 120));
-
-    // Animation Loop
-    const clock = new THREE.Clock();
-    const manualEuler = new THREE.Euler(0, 0, 0, 'YXZ');
-    const manualQuat = new THREE.Quaternion();
-    const orbitQuat = new THREE.Quaternion();
-    const uprightQuat = new THREE.Quaternion();
-    const forwardVec = new THREE.Vector3();
-
-    function animate() {
-      requestAnimationFrame(animate);
-      const dt = Math.min(clock.getDelta(), 0.05);
-      const elapsed = clock.elapsedTime;
-
-      sampleCameraBrightness(elapsed);
-      if (modeOverride === 'auto' && cameraActive && Math.floor(elapsed * 2) !== Math.floor((elapsed - dt) * 2)) {
-        updateModeUI();
-      }
-
-      const targetNight = isNight ? 1.0 : 0.0;
-      nightFactor += (targetNight - nightFactor) * 0.06;
-
-      hemiLight.intensity = THREE.MathUtils.lerp(1.65, 0.28, nightFactor);
-      keyLight.intensity = THREE.MathUtils.lerp(2.35, 0.22, nightFactor);
-      rimLight.intensity = THREE.MathUtils.lerp(1.4, 0.35, nightFactor);
-
-      innerGlassMat.color.copy(dayGlassColor).lerp(nightGlassColor, nightFactor);
-      innerGlassMat.opacity = THREE.MathUtils.lerp(0.08, 0.32, nightFactor);
-      waterMat.color.copy(dayWaterColor).lerp(nightWaterColor, nightFactor);
-      moteMat.opacity = THREE.MathUtils.lerp(0.45, 0.85, nightFactor);
-      pelletMat.emissiveIntensity = nightFactor * 1.1;
-
-      for (const item of nightGlowProps) {
-        item.mat.emissiveIntensity = nightFactor * item.strength;
-      }
-
-      const isPortrait = window.innerHeight >= window.innerWidth;
-      const targetRadius = isPortrait ? PORTRAIT_CAMERA_RADIUS : LANDSCAPE_CAMERA_RADIUS;
-      currentCameraRadius += (targetRadius - currentCameraRadius) * 0.1;
-
-      manualEuler.set(manualPitch, manualYaw, 0, 'YXZ');
-      manualQuat.setFromEuler(manualEuler);
-
-      if (gyroEnabled && hasGyroData) {
-        orbitQuat.copy(manualQuat).multiply(deviceQuat);
-      } else {
-        orbitQuat.copy(manualQuat);
-      }
-
-      const targetCamPos = new THREE.Vector3(0, 0, currentCameraRadius).applyQuaternion(orbitQuat);
-      targetCamPos.y = THREE.MathUtils.clamp(targetCamPos.y + 0.1, -1.6, 2.2);
-      camera.position.lerp(targetCamPos, 0.16);
-      camera.lookAt(0, 0, 0);
-
-      waterSurface.position.y = WATER_Y + Math.sin(elapsed * 2.1) * 0.02;
-
-      for (let i = ripples.length - 1; i >= 0; i--) {
-        const r = ripples[i];
-        r.age += dt;
-        const s = 1 + r.age * 7.5;
-        r.mesh.scale.set(s, 1, s);
-        r.mesh.material.opacity = Math.max(0, 0.85 * (1 - r.age / 1.3));
-        if (r.age >= 1.3) {
-          tankGroup.remove(r.mesh);
-          ripples.splice(i, 1);
-        }
-      }
-
-      for (const sw of seaweeds) {
-        if (sw.mesh) {
-          const pos = sw.mesh.geometry.attributes.position;
-          const rest = sw.mesh.userData.restPos;
-          const h = sw.mesh.userData.height;
-          for (let i = 0; i < pos.count; i++) {
-            const idx = i * 3;
-            const ry = rest[idx + 1];
-            const t = ry / h;
-            const bend = t * t;
-            const waveX = Math.sin(elapsed * sw.freq - t * 3.8 + sw.phase) * sw.amp * bend;
-            const waveZ = Math.cos(elapsed * (sw.freq * 0.82) - t * 3.2 + sw.phase) * (sw.amp * 0.7) * bend;
-            pos.array[idx] = rest[idx] + waveX;
-            pos.array[idx + 2] = rest[idx + 2] + waveZ;
-          }
-          pos.needsUpdate = true;
-        } else if (sw.group) {
-          sw.group.rotation.z = Math.sin(elapsed * sw.freq + sw.phase) * sw.amp;
-          sw.group.rotation.x = Math.cos(elapsed * (sw.freq * 0.85) + sw.phase) * (sw.amp * 0.65);
-        }
-      }
-
-      for (const b of bubbles) {
-        b.mesh.position.y += b.speed * dt;
-        b.mesh.position.x += Math.sin(elapsed * 3.0 + b.wobble) * 0.003;
-        if (b.mesh.position.y >= WATER_Y - 0.05) {
-          resetBubble(b.mesh, false);
-        }
-      }
-
-      for (let i = pellets.length - 1; i >= 0; i--) {
-        const p = pellets[i];
-        p.mesh.position.y -= p.sinkSpeed * dt;
-        const rSq = p.mesh.position.x ** 2 + p.mesh.position.z ** 2;
-        const maxBottom = FLOOR_BASE_Y + rSq * 0.08 + 0.1;
-        if (p.mesh.position.y <= maxBottom) {
-          tankGroup.remove(p.mesh);
-          pellets.splice(i, 1);
-        }
-      }
-
-      for (const f of fishes) {
-        const arch = f.species.archetype;
-        let goal = f.target;
-        let currentSpeed = f.speed;
-
-        const pulse = 0.85 + 0.2 * Math.sin(elapsed * 2.6 + f.glowPhase);
-        f.torsoMat.emissiveIntensity = nightFactor * 1.15 * pulse;
-        f.finMat.emissiveIntensity = nightFactor * 1.45 * pulse;
-        f.scleraMat.emissiveIntensity = nightFactor * 0.35;
-        f.auraMat.opacity = nightFactor * 0.62 * pulse;
-        const auraPulseScale = 0.65 + 0.08 * Math.sin(elapsed * 2.6 + f.glowPhase);
-        f.auraSprite.scale.set(auraPulseScale, auraPulseScale * 0.65, 1);
-
-        if (pellets.length > 0 && arch !== 'jellyfish') {
-          let nearest = null;
-          let bestDist = Infinity;
-          for (let i = 0; i < pellets.length; i++) {
-            const d = f.root.position.distanceTo(pellets[i].mesh.position);
-            if (d < bestDist) {
-              bestDist = d;
-              nearest = i;
-            }
-          }
-          if (nearest !== null) {
-            goal = pellets[nearest].mesh.position;
-            currentSpeed = f.speed * 1.65;
-            if (bestDist < 0.2) {
-              tankGroup.remove(pellets[nearest].mesh);
-              pellets.splice(nearest, 1);
-            }
-          }
-        } else if (f.attractTimer > 0 && f.attractPoint) {
-          f.attractTimer -= dt;
-          goal = f.attractPoint;
-          currentSpeed = f.speed * 1.35;
-        } else if (f.root.position.distanceTo(f.target) < 0.38) {
-          f.target = randomPointInWater();
-        }
-
-        const desired = goal.clone().sub(f.root.position);
-        if (desired.lengthSq() > 0.0001) {
-          desired.normalize().multiplyScalar(currentSpeed);
-          f.velocity.lerp(desired, 0.042);
-        }
-
-        if (arch === 'jellyfish') {
-          f.swimPhase += dt * 3.6;
-          const jet = 0.65 + 0.55 * Math.max(0, Math.sin(f.swimPhase));
-          f.root.position.addScaledVector(f.velocity, dt * jet);
-          f.root.position.y += Math.sin(f.swimPhase) * 0.0022;
-
-          if (f.jellyBell) {
-            f.jellyBell.material.emissiveIntensity = nightFactor * 1.35 * pulse;
-            const bellSquash = 1.0 + Math.sin(f.swimPhase) * 0.13;
-            const bellStretch = 1.0 - Math.sin(f.swimPhase) * 0.11;
-            f.jellyBell.scale.set(bellSquash, bellStretch, bellSquash);
-          }
-          for (let ti = 0; ti < f.jellyTentacles.length; ti++) {
-            const tent = f.jellyTentacles[ti];
-            const tPos = tent.geometry.attributes.position;
-            const tRest = tent.userData.restPos;
-            const tLen = tent.userData.len;
-            for (let vi = 0; vi < tPos.count; vi++) {
-              const idx = vi * 3;
-              const frac = Math.abs(tRest[idx + 1]) / tLen;
-              tPos.array[idx] = tRest[idx] + Math.sin(elapsed * 2.8 - frac * 4.5 + ti) * 0.025 * frac;
-              tPos.array[idx + 2] = tRest[idx + 2] + Math.cos(elapsed * 2.3 - frac * 4.0 + ti) * 0.025 * frac;
-            }
-            tPos.needsUpdate = true;
-          }
-          f.root.rotation.z = THREE.MathUtils.clamp(-f.velocity.x * 0.35, -0.28, 0.28);
-          f.root.rotation.x = THREE.MathUtils.clamp(f.velocity.z * 0.35, -0.28, 0.28);
-
-        } else if (arch === 'seahorse') {
-          f.root.position.addScaledVector(f.velocity, dt);
-          f.swimPhase += dt * 26.0;
-          f.root.position.y += Math.sin(elapsed * 2.5 + f.glowPhase) * 0.0014;
-
-          const horizSpeed = Math.hypot(f.velocity.x, f.velocity.z);
-          if (horizSpeed > 0.005) {
-            const yaw = Math.atan2(-f.velocity.z, f.velocity.x);
-            const pitchTilt = -0.18 + Math.sin(elapsed * 2.5 + f.glowPhase) * 0.06;
-            uprightQuat.setFromEuler(new THREE.Euler(0, yaw, pitchTilt, 'YXZ'));
-            f.root.quaternion.slerp(uprightQuat, 0.1);
-          }
-          if (f.tailPivot) f.tailPivot.rotation.y = Math.sin(f.swimPhase) * 0.48;
-          if (f.pecLPivot) f.pecLPivot.rotation.y = Math.sin(f.swimPhase * 0.9) * 0.4;
-          if (f.pecRPivot) f.pecRPivot.rotation.y = -Math.sin(f.swimPhase * 0.9) * 0.4;
-
-        } else {
-          f.root.position.addScaledVector(f.velocity, dt);
-
-          if (f.velocity.lengthSq() > 0.001) {
-            forwardVec.copy(f.velocity).normalize();
-            uprightQuat.setFromUnitVectors(new THREE.Vector3(1, 0, 0), forwardVec);
-            f.root.quaternion.slerp(uprightQuat, 0.12);
-          }
-
-          const beatMult = arch === 'puffer' ? 14 : (arch === 'lionfish' ? 6.5 : 9);
-          f.swimPhase += dt * (beatMult + f.velocity.length() * 11);
-          if (f.tailPivot) f.tailPivot.rotation.y = Math.sin(f.swimPhase) * (arch === 'puffer' ? 0.52 : 0.42);
-          if (f.pecLPivot) f.pecLPivot.rotation.y = Math.sin(f.swimPhase * 0.85) * (arch === 'lionfish' ? 0.22 : 0.35);
-          if (f.pecRPivot) f.pecRPivot.rotation.y = -Math.sin(f.swimPhase * 0.85) * (arch === 'lionfish' ? 0.22 : 0.35);
-
-          if (f.lionSpines.length > 0) {
-            for (const spObj of f.lionSpines) {
-              spObj.mesh.rotation.z = spObj.baseZ + Math.sin(elapsed * 2.2 + spObj.phase) * 0.075;
-            }
-          }
-        }
-
-        if (f.root.position.length() > FISH_ZONE_MAX_R) {
-          f.root.position.normalize().multiplyScalar(FISH_ZONE_MAX_R);
-          f.target = randomPointInWater();
-        }
-        if (f.root.position.y > FISH_ZONE_MAX_Y) {
-          f.root.position.y = FISH_ZONE_MAX_Y;
-          f.velocity.y = -Math.abs(f.velocity.y) * 0.5;
-        } else if (f.root.position.y < FISH_ZONE_MIN_Y) {
-          f.root.position.y = FISH_ZONE_MIN_Y;
-          f.velocity.y = Math.abs(f.velocity.y) * 0.5;
-        }
-
-        const distToCam = f.root.position.distanceTo(camera.position);
-        if (distToCam < MIN_CAMERA_CLEARANCE) {
-          const pushAway = f.root.position.clone().sub(camera.position).normalize();
-          f.root.position.copy(camera.position).addScaledVector(pushAway, MIN_CAMERA_CLEARANCE);
-          f.velocity.addScaledVector(pushAway, 0.35);
-          f.target = randomPointInWater();
-        }
-      }
-
-      renderer.render(scene, camera);
-    }
-
-    const dayGlassColor = new THREE.Color(0x9ce8ff);
-    const nightGlassColor = new THREE.Color(0x0b1d3a);
-    const dayWaterColor = new THREE.Color(0x7be0ff);
-    const nightWaterColor = new THREE.Color(0x164e63);
-
-    animate();
-  </script>
+ <video id="camera-feed" autoplay playsinline muted></video>
+ <div id="fallback-bg">
+ <div class="bokeh" style="width:220px;height:220px;background:#3ea6ff;top:12%;left:15%;"></div>
+ <div class="bokeh" style="width:260px;height:260px;background:#26d0ce;bottom:18%;right:12%;animation-delay:-4s;"></div>
+ <div class="bokeh" style="width:180px;height:180px;background:#7b61ff;top:52%;left:58%;animation-delay:-8s;"></div>
+ </div>
+ <canvas id="gl-canvas"></canvas>
+
+ <div id="hud">
+ <div class="top-bar">
+ <div class="badge hud-collapsible" id="mode-badge">☀️ 白天模式 (自動)</div>
+ <div class="top-right-group">
+ <div class="badge hud-collapsible" id="status-badge">魚群：12 隻</div>
+ <button class="btn btn-icon-mini" id="btn-fullscreen" title="切換全螢幕與隱藏介面">⛶ 全螢幕</button>
+ </div>
+ </div>
+ <div class="hint-pill hud-collapsible" id="hint-text">高透亮雙高光氣泡・水草蝦群・橫行螃蟹與漫步海星・繁茂珊瑚礁生態</div>
+ <div class="bottom-controls hud-collapsible">
+ <button class="btn active" id="btn-camera">📷 AR 相機</button>
+ <button class="btn" id="btn-mode">🌓 自動日夜</button>
+ <button class="btn" id="btn-gyro">🧭 體感視角</button>
+ <button class="btn" id="btn-feed">🍤 撒飼料</button>
+ <button class="btn" id="btn-add-fish">🐠 新增海洋生物</button>
+ </div>
+ </div>
+
+ <script type="importmap">
+ {
+ "imports": {
+ "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+ "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+ }
+ }
+ </script>
+
+ <script type="module">
+ import * as THREE from 'three';
+
+ const canvas = document.getElementById('gl-canvas');
+ const videoEl = document.getElementById('camera-feed');
+ const fallbackBg = document.getElementById('fallback-bg');
+ const hudEl = document.getElementById('hud');
+ const modeBadge = document.getElementById('mode-badge');
+ const statusBadge = document.getElementById('status-badge');
+ const hintText = document.getElementById('hint-text');
+ const btnFullscreen = document.getElementById('btn-fullscreen');
+ const btnCamera = document.getElementById('btn-camera');
+ const btnMode = document.getElementById('btn-mode');
+ const btnGyro = document.getElementById('btn-gyro');
+ const btnFeed = document.getElementById('btn-feed');
+ const btnAddFish = document.getElementById('btn-add-fish');
+
+ // Fullscreen & Immersive HUD Toggle
+ let immersiveActive = false;
+
+ function isNativeFullscreen() {
+ return !!(document.fullscreenElement || document.webkitFullscreenElement);
+ }
+
+ async function toggleFullscreenMode() {
+ const entering = !immersiveActive && !isNativeFullscreen();
+ if (entering) {
+ const docEl = document.documentElement;
+ try {
+ if (docEl.requestFullscreen) {
+ await docEl.requestFullscreen({ navigationUI: 'hide' });
+ } else if (docEl.webkitRequestFullscreen) {
+ await docEl.webkitRequestFullscreen();
+ }
+ } catch (err) {
+ window.scrollTo(0, 1);
+ }
+ immersiveActive = true;
+ } else {
+ try {
+ if (document.exitFullscreen && document.fullscreenElement) {
+ await document.exitFullscreen();
+ } else if (document.webkitExitFullscreen && document.webkitFullscreenElement) {
+ await document.webkitExitFullscreen();
+ }
+ } catch (err) {}
+ immersiveActive = false;
+ }
+ syncFullscreenUI();
+ }
+
+ function syncFullscreenUI() {
+ const active = immersiveActive || isNativeFullscreen();
+ immersiveActive = active;
+ if (active) {
+ hudEl.classList.add('hud-hidden');
+ btnFullscreen.classList.add('active');
+ btnFullscreen.textContent = '✕ 顯示選單';
+ } else {
+ hudEl.classList.remove('hud-hidden');
+ btnFullscreen.classList.remove('active');
+ btnFullscreen.textContent = '⛶ 全螢幕';
+ }
+ setTimeout(handleViewportResize, 180);
+ }
+
+ btnFullscreen.addEventListener('click', toggleFullscreenMode);
+ document.addEventListener('fullscreenchange', () => {
+ if (!isNativeFullscreen()) immersiveActive = false;
+ syncFullscreenUI();
+ });
+ document.addEventListener('webkitfullscreenchange', () => {
+ if (!isNativeFullscreen()) immersiveActive = false;
+ syncFullscreenUI();
+ });
+
+ // Offscreen canvas for sampling real-time camera luminance
+ const lumCanvas = document.createElement('canvas');
+ lumCanvas.width = 48;
+ lumCanvas.height = 48;
+ const lumCtx = lumCanvas.getContext('2d', { willReadFrequently: true });
+
+ let modeOverride = 'auto';
+ let isNight = false;
+ let nightFactor = 0.0;
+ let smoothedLuma = 140;
+ let lastLumaSampleTime = 0;
+
+ function sampleCameraBrightness(now) {
+ if (now - lastLumaSampleTime < 0.25) return;
+ lastLumaSampleTime = now;
+
+ if (cameraActive && videoEl.readyState >= 2 && videoEl.videoWidth > 0) {
+ lumCtx.drawImage(videoEl, 0, 0, 48, 48);
+ const data = lumCtx.getImageData(0, 0, 48, 48).data;
+ let sum = 0;
+ const pixels = data.length / 4;
+ for (let i = 0; i < data.length; i += 4) {
+ sum += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+ }
+ const rawLuma = sum / pixels;
+ smoothedLuma += (rawLuma - smoothedLuma) * 0.35;
+ }
+
+ if (modeOverride === 'auto') {
+ if (!isNight && smoothedLuma < 68) {
+ setNightState(true);
+ } else if (isNight && smoothedLuma > 88) {
+ setNightState(false);
+ }
+ }
+ }
+
+ function setNightState(night) {
+ isNight = night;
+ updateModeUI();
+ }
+
+ function updateModeUI() {
+ const suffix = modeOverride === 'auto'
+ ? (cameraActive ? ` (亮度 ${Math.round(smoothedLuma)})` : ' (自動)')
+ : ' (手動)';
+
+ if (isNight) {
+ modeBadge.textContent = `🌙 夜間螢光${suffix}`;
+ modeBadge.classList.add('night-badge');
+ fallbackBg.classList.add('night-bg');
+ } else {
+ modeBadge.textContent = `☀️ 白天模式${suffix}`;
+ modeBadge.classList.remove('night-badge');
+ fallbackBg.classList.remove('night-bg');
+ }
+
+ if (modeOverride === 'auto') {
+ btnMode.textContent = '🌓 自動日夜';
+ btnMode.classList.remove('night-btn');
+ } else if (modeOverride === 'night') {
+ btnMode.textContent = '🌙 強制夜間';
+ btnMode.classList.add('night-btn');
+ } else {
+ btnMode.textContent = '☀️ 強制白天';
+ btnMode.classList.remove('night-btn');
+ }
+ }
+
+ btnMode.addEventListener('click', () => {
+ if (modeOverride === 'auto') {
+ modeOverride = 'night';
+ setNightState(true);
+ } else if (modeOverride === 'night') {
+ modeOverride = 'day';
+ setNightState(false);
+ } else {
+ modeOverride = 'auto';
+ if (cameraActive) {
+ setNightState(smoothedLuma < 75);
+ } else {
+ setNightState(false);
+ }
+ }
+ updateModeUI();
+ });
+
+ // Scene & Renderer
+ const scene = new THREE.Scene();
+ const camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.1, 100);
+
+ const TANK_RADIUS = 6.2;
+ const PORTRAIT_CAMERA_RADIUS = 4.35;
+ const LANDSCAPE_CAMERA_RADIUS = 2.75;
+ let currentCameraRadius = window.innerHeight >= window.innerWidth ? PORTRAIT_CAMERA_RADIUS : LANDSCAPE_CAMERA_RADIUS;
+
+ const FISH_ZONE_MAX_R = 2.15;
+ const FISH_ZONE_MIN_Y = -1.35;
+ const FISH_ZONE_MAX_Y = 1.45;
+ const MIN_CAMERA_CLEARANCE = 1.25;
+
+ camera.position.set(0, 0.1, currentCameraRadius);
+ camera.lookAt(0, 0, 0);
+
+ const renderer = new THREE.WebGLRenderer({
+ canvas,
+ alpha: true,
+ antialias: true,
+ powerPreference: 'high-performance'
+ });
+ renderer.setSize(window.innerWidth, window.innerHeight);
+ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+ renderer.toneMapping = THREE.ACESFilmicToneMapping;
+ renderer.toneMappingExposure = 1.22;
+
+ // Lighting
+ const hemiLight = new THREE.HemisphereLight(0xebf9ff, 0x214a66, 1.65);
+ scene.add(hemiLight);
+
+ const keyLight = new THREE.DirectionalLight(0xfffdf5, 2.35);
+ keyLight.position.set(4, 8, 5);
+ scene.add(keyLight);
+
+ const rimLight = new THREE.DirectionalLight(0x70dcff, 1.4);
+ rimLight.position.set(-5, -2, -4);
+ scene.add(rimLight);
+
+ // Aquarium Root Group
+ const tankGroup = new THREE.Group();
+ scene.add(tankGroup);
+
+ // 1. Subtle Underwater Atmospheric Tint Dome
+ const innerGlassGeo = new THREE.SphereGeometry(TANK_RADIUS, 64, 64);
+ const innerGlassMat = new THREE.MeshPhysicalMaterial({
+ color: 0x9ce8ff,
+ transparent: true,
+ opacity: 0.08,
+ roughness: 0.15,
+ metalness: 0.0,
+ depthWrite: false,
+ side: THREE.BackSide
+ });
+ const glassSphere = new THREE.Mesh(innerGlassGeo, innerGlassMat);
+ tankGroup.add(glassSphere);
+
+ // Floating water dust / bioluminescent plankton motes
+ const moteCount = 100;
+ const moteGeo = new THREE.BufferGeometry();
+ const motePositions = new Float32Array(moteCount * 3);
+ for (let i = 0; i < moteCount; i++) {
+ const r = 0.3 + Math.random() * 2.2;
+ const theta = Math.random() * Math.PI * 2;
+ const phi = Math.acos(2 * Math.random() - 1);
+ motePositions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+ motePositions[i * 3 + 1] = THREE.MathUtils.clamp(r * Math.cos(phi), -1.6, 1.6);
+ motePositions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+ }
+ moteGeo.setAttribute('position', new THREE.BufferAttribute(motePositions, 3));
+ const moteMat = new THREE.PointsMaterial({
+ color: 0xd9f9ff,
+ size: 0.036,
+ transparent: true,
+ opacity: 0.45,
+ depthWrite: false
+ });
+ tankGroup.add(new THREE.Points(moteGeo, moteMat));
+
+ // 2. Water Surface Disc
+ const WATER_Y = 2.15;
+ const WATER_R = Math.sqrt(TANK_RADIUS * TANK_RADIUS - WATER_Y * WATER_Y);
+ const waterGeo = new THREE.CircleGeometry(WATER_R * 0.99, 64);
+ waterGeo.rotateX(-Math.PI / 2);
+ const waterMat = new THREE.MeshPhysicalMaterial({
+ color: 0x7be0ff,
+ transparent: true,
+ opacity: 0.22,
+ roughness: 0.12,
+ metalness: 0.05,
+ side: THREE.DoubleSide,
+ depthWrite: false
+ });
+ const waterSurface = new THREE.Mesh(waterGeo, waterMat);
+ waterSurface.position.y = WATER_Y;
+ tankGroup.add(waterSurface);
+
+ // Ripples on water surface
+ const ripples = [];
+ function spawnRipple(x, z) {
+ const ringGeo = new THREE.RingGeometry(0.05, 0.1, 32);
+ ringGeo.rotateX(-Math.PI / 2);
+ const ringMat = new THREE.MeshBasicMaterial({
+ color: 0xd8f8ff,
+ transparent: true,
+ opacity: 0.85,
+ side: THREE.DoubleSide,
+ depthWrite: false
+ });
+ const ring = new THREE.Mesh(ringGeo, ringMat);
+ ring.position.set(x, WATER_Y - 0.01, z);
+ tankGroup.add(ring);
+ ripples.push({ mesh: ring, age: 0 });
+ }
+
+ // 3. Lush Tropical Reef Garden & Aquarium Ornaments Seabed
+ const seabedGroup = new THREE.Group();
+ tankGroup.add(seabedGroup);
+ const FLOOR_BASE_Y = -1.95;
+ const nightGlowProps = [];
+
+ function getFloorY(x, z) {
+ const rSq = x * x + z * z;
+ return FLOOR_BASE_Y + rSq * 0.08;
+ }
+
+ // 3A. Dense River Stones, Coral Rocks & Colored Aquarium Gravel (120 pieces)
+ const pebbleColors = [0x8291a1, 0x9aa8b8, 0xc2b29e, 0x6b7c8f, 0x92a89c, 0xd1c2ad, 0xb8a389];
+ for (let i = 0; i < 120; i++) {
+ const r = Math.random() * 2.4;
+ const theta = Math.random() * Math.PI * 2;
+ const x = Math.cos(theta) * r;
+ const z = Math.sin(theta) * r;
+ const y = getFloorY(x, z);
+ const pSize = 0.065 + Math.random() * 0.145;
+ const pGeo = new THREE.IcosahedronGeometry(pSize, 1);
+ pGeo.scale(1.25 + Math.random() * 0.4, 0.5 + Math.random() * 0.22, 1.0);
+ const pMat = new THREE.MeshStandardMaterial({
+ color: pebbleColors[i % pebbleColors.length],
+ roughness: 0.72,
+ metalness: 0.04
+ });
+ const pebble = new THREE.Mesh(pGeo, pMat);
+ pebble.position.set(x, y, z);
+ pebble.rotation.set(Math.random() * 0.35, Math.random() * Math.PI, Math.random() * 0.35);
+ seabedGroup.add(pebble);
+ }
+
+ // Layered Coral Reef Boulders (多孔礁石底座)
+ function createReefRock(scale = 1.0) {
+ const rock = new THREE.Group();
+ const mat = new THREE.MeshStandardMaterial({ color: 0x6b7280, roughness: 0.85, metalness: 0.03 });
+ const parts = [
+ { pos: [0, 0.08, 0], s: [0.34, 0.18, 0.28] },
+ { pos: [0.16, 0.12, 0.06], s: [0.22, 0.16, 0.2] },
+ { pos: [-0.15, 0.1, -0.05], s: [0.24, 0.14, 0.19] },
+ { pos: [0.02, 0.19, -0.02], s: [0.18, 0.14, 0.16] }
+ ];
+ for (const p of parts) {
+ const g = new THREE.DodecahedronGeometry(1, 1);
+ g.scale(p.s[0], p.s[1], p.s[2]);
+ const m = new THREE.Mesh(g, mat);
+ m.position.set(...p.pos);
+ m.rotation.set(Math.random(), Math.random() * Math.PI, Math.random());
+ rock.add(m);
+ }
+ rock.scale.setScalar(scale);
+ return rock;
+ }
+ const REEF_ROCK_POS = [
+ { x: -0.95, z: -0.55, s: 1.08, rot: 0.4 },
+ { x: 0.92, z: -0.45, s: 0.98, rot: 1.9 },
+ { x: 0.0, z: -1.15, s: 1.15, rot: 2.6 },
+ { x: -0.35, z: 0.82, s: 0.88, rot: 1.1 },
+ { x: 0.78, z: 0.72, s: 0.92, rot: 2.3 }
+ ];
+ for (const rr of REEF_ROCK_POS) {
+ const m = createReefRock(rr.s);
+ m.position.set(rr.x, getFloorY(rr.x, rr.z), rr.z);
+ m.rotation.y = rr.rot;
+ seabedGroup.add(m);
+ }
+
+ // 3B. Aquarium Ornament 1: Sunken Treasure Chest (經典沉船寶箱＋金幣)
+ function createTreasureChest() {
+ const chest = new THREE.Group();
+ const woodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.65 });
+ const brassMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.28, metalness: 0.78 });
+ const goldMat = new THREE.MeshStandardMaterial({
+ color: 0xfacc15, roughness: 0.22, metalness: 0.85,
+ emissive: new THREE.Color(0xfef08a), emissiveIntensity: 0.15
+ });
+ nightGlowProps.push({ mat: goldMat, strength: 0.95 });
+
+ const base = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.22), woodMat);
+ base.position.y = 0.08;
+ chest.add(base);
+
+ for (const bx of [-0.145, 0, 0.145]) {
+ const band = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.168, 0.228), brassMat);
+ band.position.set(bx, 0.08, 0);
+ chest.add(band);
+ }
+
+ const coinMound = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 8), goldMat);
+ coinMound.scale.set(1.15, 0.45, 0.75);
+ coinMound.position.set(0, 0.16, 0);
+ chest.add(coinMound);
+
+ const lidPivot = new THREE.Group();
+ lidPivot.position.set(0, 0.16, -0.11);
+ lidPivot.rotation.x = -0.68;
+ const lidGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.32, 12, 1, false, 0, Math.PI);
+ lidGeo.rotateZ(Math.PI / 2);
+ const lid = new THREE.Mesh(lidGeo, woodMat);
+ lid.position.set(0, 0, 0.11);
+ lidPivot.add(lid);
+ for (const bx of [-0.145, 0, 0.145]) {
+ const lidBand = new THREE.Mesh(new THREE.CylinderGeometry(0.114, 0.114, 0.022, 12, 1, false, 0, Math.PI), brassMat);
+ lidBand.rotation.z = Math.PI / 2;
+ lidBand.position.set(bx, 0, 0.11);
+ lidPivot.add(lidBand);
+ }
+ chest.add(lidPivot);
+ return chest;
+ }
+ const chestMesh = createTreasureChest();
+ chestMesh.position.set(-0.62, getFloorY(-0.62, 0.38), 0.38);
+ chestMesh.rotation.y = 0.55;
+ seabedGroup.add(chestMesh);
+
+ // 3C. Aquarium Ornament 2: Sunken Classical Roman Pillars & Arch
+ function createRomanRuins() {
+ const ruins = new THREE.Group();
+ const stoneMat = new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.78 });
+ const mossMat = new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.85 });
+
+ function buildPillar(height, tiltZ = 0) {
+ const p = new THREE.Group();
+ const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.035, 0.13), stoneMat);
+ plinth.position.y = 0.017;
+ const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.05, height, 12), stoneMat);
+ shaft.position.y = 0.035 + height * 0.5;
+ const capital = new THREE.Mesh(new THREE.BoxGeometry(0.135, 0.038, 0.135), stoneMat);
+ capital.position.y = 0.035 + height + 0.019;
+ const moss = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 6), mossMat);
+ moss.scale.set(1.2, 0.35, 1.1);
+ moss.position.y = 0.035 + height + 0.038;
+ p.add(plinth, shaft, capital, moss);
+ p.rotation.z = tiltZ;
+ return p;
+ }
+
+ const p1 = buildPillar(0.36, 0.04);
+ p1.position.set(-0.14, 0, 0);
+ const p2 = buildPillar(0.36, -0.05);
+ p2.position.set(0.14, 0, 0.03);
+ const lintel = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.048, 0.14), stoneMat);
+ lintel.position.set(0, 0.415, 0.015);
+ lintel.rotation.z = -0.03;
+
+ const fallen = buildPillar(0.24, Math.PI / 2 - 0.12);
+ fallen.position.set(0.05, 0.05, 0.16);
+ fallen.rotation.y = 0.45;
+
+ ruins.add(p1, p2, lintel, fallen);
+ return ruins;
+ }
+ const ruinsMesh = createRomanRuins();
+ ruinsMesh.position.set(0.05, getFloorY(0.05, -0.95), -0.95);
+ ruinsMesh.rotation.y = -0.15;
+ seabedGroup.add(ruinsMesh);
+
+ // 3D. Aquarium Ornament 3: Sunken Terracotta Amphora Vase & Conch Shells
+ function createSunkenAmphora() {
+ const pts = [
+ new THREE.Vector2(0.001, 0),
+ new THREE.Vector2(0.045, 0.02),
+ new THREE.Vector2(0.085, 0.11),
+ new THREE.Vector2(0.072, 0.2),
+ new THREE.Vector2(0.032, 0.26),
+ new THREE.Vector2(0.048, 0.3),
+ new THREE.Vector2(0.038, 0.3)
+ ];
+ const geo = new THREE.LatheGeometry(pts, 18);
+ const mat = new THREE.MeshStandardMaterial({ color: 0xc2410c, roughness: 0.72 });
+ const vase = new THREE.Mesh(geo, mat);
+ vase.rotation.z = 1.18;
+ vase.position.y = 0.065;
+ return vase;
+ }
+ const amphora = createSunkenAmphora();
+ amphora.position.set(-0.92, getFloorY(-0.92, -0.15) + 0.04, -0.15);
+ amphora.rotation.y = 0.8;
+ seabedGroup.add(amphora);
+
+ function createConchShell(colorHex) {
+ const conch = new THREE.Group();
+ const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.38 });
+ for (let w = 0; w < 5; w++) {
+ const r = 0.042 * Math.pow(0.74, w);
+ const whorl = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), mat);
+ whorl.scale.set(1.3, 0.9, 1.0);
+ whorl.position.x = w * 0.024;
+ conch.add(whorl);
+ }
+ return conch;
+ }
+ const SHELL_SPOTS = [
+ { x: -0.25, z: 0.75, c: 0xfed7aa, rot: 0.6 },
+ { x: 0.72, z: 0.28, c: 0xfecdd3, rot: 2.1 },
+ { x: -0.68, z: -0.78, c: 0xfef3c7, rot: 1.3 },
+ { x: 0.38, z: 0.92, c: 0xe0e7ff, rot: 2.8 }
+ ];
+ for (const sh of SHELL_SPOTS) {
+ const cMesh = createConchShell(sh.c);
+ cMesh.position.set(sh.x, getFloorY(sh.x, sh.z) + 0.03, sh.z);
+ cMesh.rotation.y = sh.rot;
+ seabedGroup.add(cMesh);
+ }
+
+ // 3E. Sea Urchins (海膽)
+ function createSeaUrchin(bodyColor, spineColor, glowColor, scale = 1.0) {
+ const urchin = new THREE.Group();
+ const testGeo = new THREE.SphereGeometry(0.11, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62);
+ testGeo.scale(1.0, 0.78, 1.0);
+ const testMat = new THREE.MeshStandardMaterial({
+ color: bodyColor, roughness: 0.45,
+ emissive: new THREE.Color(glowColor), emissiveIntensity: 0.0
+ });
+ nightGlowProps.push({ mat: testMat, strength: 0.6 });
+ urchin.add(new THREE.Mesh(testGeo, testMat));
+
+ const spineGeo = new THREE.ConeGeometry(0.0065, 0.19, 5);
+ spineGeo.translate(0, 0.095, 0);
+ const spineMat = new THREE.MeshStandardMaterial({
+ color: spineColor, roughness: 0.3, metalness: 0.15,
+ emissive: new THREE.Color(glowColor), emissiveIntensity: 0.0
+ });
+ nightGlowProps.push({ mat: spineMat, strength: 0.45 });
+
+ const dir = new THREE.Vector3();
+ const up = new THREE.Vector3(0, 1, 0);
+ for (let i = 0; i < 64; i++) {
+ const u = Math.random();
+ const v = Math.random() * 0.58;
+ const theta = u * Math.PI * 2;
+ const phi = v * Math.PI;
+ dir.set(Math.sin(phi) * Math.cos(theta), Math.cos(phi), Math.sin(phi) * Math.sin(theta)).normalize();
+ const spine = new THREE.Mesh(spineGeo, spineMat);
+ spine.position.copy(dir).multiplyScalar(0.075);
+ spine.position.y *= 0.78;
+ spine.quaternion.setFromUnitVectors(up, dir);
+ spine.scale.setScalar(0.8 + Math.random() * 0.45);
+ urchin.add(spine);
+ }
+ urchin.scale.setScalar(scale);
+ return urchin;
+ }
+
+ const URCHIN_SPECS = [
+ { x: 0.85, z: 0.82, body: 0x1e1b2e, spine: 0x4c1d95, glow: 0xa855f7, s: 0.95 },
+ { x: -1.02, z: 0.58, body: 0x2d0a18, spine: 0x9f1239, glow: 0xf43f5e, s: 0.84 },
+ { x: 0.45, z: -1.15, body: 0x0f172a, spine: 0x1e3a8a, glow: 0x38bdf8, s: 0.88 },
+ { x: -0.45, z: -1.18, body: 0x132a13, spine: 0x15803d, glow: 0x4ade80, s: 0.78 },
+ { x: 1.25, z: 0.15, body: 0x2e1065, spine: 0x7e22ce, glow: 0xe879f9, s: 0.82 }
+ ];
+ for (const u of URCHIN_SPECS) {
+ const mesh = createSeaUrchin(u.body, u.spine, u.glow, u.s);
+ mesh.position.set(u.x, getFloorY(u.x, u.z) + 0.02, u.z);
+ seabedGroup.add(mesh);
+ }
+
+ // 3F. Starfish (海星)
+ function createStarfish(mainColor, bumpColor, glowColor, scale = 1.0) {
+ const star = new THREE.Group();
+ const armGeo = new THREE.ConeGeometry(0.048, 0.21, 8);
+ armGeo.scale(1.0, 1.0, 0.42);
+ armGeo.rotateX(Math.PI / 2);
+ armGeo.translate(0, 0.015, 0.085);
+
+ const starMat = new THREE.MeshStandardMaterial({
+ color: mainColor, roughness: 0.55,
+ emissive: new THREE.Color(glowColor), emissiveIntensity: 0.0
+ });
+ nightGlowProps.push({ mat: starMat, strength: 0.75 });
+
+ const bumpGeo = new THREE.SphereGeometry(0.0085, 6, 6);
+ const bumpMat = new THREE.MeshStandardMaterial({
+ color: bumpColor, roughness: 0.4,
+ emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.0
+ });
+ nightGlowProps.push({ mat: bumpMat, strength: 0.5 });
+
+ const discGeo = new THREE.SphereGeometry(0.055, 12, 10);
+ discGeo.scale(1.0, 0.42, 1.0);
+ const disc = new THREE.Mesh(discGeo, starMat);
+ disc.position.y = 0.016;
+ star.add(disc);
+
+ for (let a = 0; a < 5; a++) {
+ const angle = (a / 5) * Math.PI * 2;
+ const armGroup = new THREE.Group();
+ armGroup.rotation.y = angle;
+ const arm = new THREE.Mesh(armGeo, starMat);
+ arm.rotation.y = (Math.random() - 0.5) * 0.14;
+ armGroup.add(arm);
+
+ for (let b = 0; b < 4; b++) {
+ const dist = 0.035 + b * 0.036;
+ const bump = new THREE.Mesh(bumpGeo, bumpMat);
+ bump.position.set(0, 0.032 - b * 0.0035, dist);
+ armGroup.add(bump);
+ }
+ star.add(armGroup);
+ }
+ star.scale.setScalar(scale);
+ return star;
+ }
+
+ const STARFISH_SPECS = [
+ { x: -0.35, z: 1.08, c: 0xf97316, b: 0xffedd5, g: 0xfb923c, s: 1.05, rot: 0.4 },
+ { x: 1.12, z: -0.35, c: 0xe11d48, b: 0xffe4e6, g: 0xf43f5e, s: 0.92, rot: 1.8 },
+ { x: -0.22, z: -0.62, c: 0x0284c7, b: 0xe0f2fe, g: 0x38bdf8, s: 0.85, rot: 2.7 },
+ { x: 0.25, z: 1.32, c: 0xeab308, b: 0xfef9c3, g: 0xfacc15, s: 0.88, rot: 0.9 },
+ { x: -1.25, z: 0.12, c: 0xec4899, b: 0xfce7f3, g: 0xf472b6, s: 0.84, rot: 1.2 },
+ { x: 0.82, z: -0.95, c: 0x10b981, b: 0xd1fae5, g: 0x34d399, s: 0.8, rot: 2.2 }
+ ];
+ for (const st of STARFISH_SPECS) {
+ const mesh = createStarfish(st.c, st.b, st.g, st.s);
+ mesh.position.set(st.x, getFloorY(st.x, st.z) + 0.025, st.z);
+ mesh.rotation.y = st.rot;
+ mesh.rotation.x = -st.z * 0.12;
+ mesh.rotation.z = st.x * 0.12;
+ seabedGroup.add(mesh);
+ }
+
+ // 3G. Abundant Tropical Corals: Branching Staghorn (11 clusters), Tube Sponges (6 clusters), Brain Corals (4) & Sea Fans (5)
+ function createBranchingCoral(colorHex, glowHex, scale = 1.0) {
+ const coral = new THREE.Group();
+ const mat = new THREE.MeshStandardMaterial({
+ color: colorHex, roughness: 0.52,
+ emissive: new THREE.Color(glowHex), emissiveIntensity: 0.0
+ });
+ nightGlowProps.push({ mat, strength: 0.85 });
+
+ function growBranch(parent, length, radius, depth) {
+ const geo = new THREE.CylinderGeometry(radius * 0.72, radius, length, 8);
+ geo.translate(0, length * 0.5, 0);
+ const branch = new THREE.Mesh(geo, mat);
+ parent.add(branch);
+
+ const tip = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.75, 8, 8), mat);
+ tip.position.y = length;
+ parent.add(tip);
+
+ if (depth > 0) {
+ for (let f = 0; f < 2; f++) {
+ const sub = new THREE.Group();
+ sub.position.y = length * (0.72 + f * 0.22);
+ sub.rotation.z = (f === 0 ? 1 : -1) * (0.38 + Math.random() * 0.22);
+ sub.rotation.y = Math.random() * Math.PI;
+ branch.add(sub);
+ growBranch(sub, length * 0.74, radius * 0.72, depth - 1);
+ }
+ }
+ }
+
+ for (let stem = 0; stem < 4; stem++) {
+ const rootStem = new THREE.Group();
+ rootStem.rotation.y = (stem / 4) * Math.PI * 2 + 0.3;
+ rootStem.rotation.z = 0.24;
+ coral.add(rootStem);
+ growBranch(rootStem, 0.23, 0.032, 2);
+ }
+ coral.scale.setScalar(scale);
+ return coral;
+ }
+
+ function createTubeSponge(colorHex, glowHex, scale = 1.0) {
+ const sponge = new THREE.Group();
+ const outerMat = new THREE.MeshStandardMaterial({
+ color: colorHex, roughness: 0.62, side: THREE.DoubleSide,
+ emissive: new THREE.Color(glowHex), emissiveIntensity: 0.0
+ });
+ const innerMat = new THREE.MeshBasicMaterial({ color: 0x1e1b4b });
+ nightGlowProps.push({ mat: outerMat, strength: 0.9 });
+
+ const heights = [0.28, 0.21, 0.24, 0.16, 0.19];
+ const offsets = [[0, 0], [0.055, 0.03], [-0.05, 0.04], [0.03, -0.055], [-0.04, -0.04]];
+ for (let i = 0; i < heights.length; i++) {
+ const h = heights[i];
+ const rTop = 0.032;
+ const rBot = 0.022;
+ const tubeGeo = new THREE.CylinderGeometry(rTop, rBot, h, 12, 1, true);
+ tubeGeo.translate(0, h * 0.5, 0);
+ const tube = new THREE.Mesh(tubeGeo, outerMat);
+ const rim = new THREE.Mesh(new THREE.TorusGeometry(rTop, 0.006, 6, 12), outerMat);
+ rim.rotation.x = Math.PI / 2;
+ rim.position.y = h;
+ const hole = new THREE.Mesh(new THREE.CircleGeometry(rTop * 0.85, 10), innerMat);
+ hole.rotation.x = -Math.PI / 2;
+ hole.position.y = h - 0.005;
+
+ const grp = new THREE.Group();
+ grp.add(tube, rim, hole);
+ grp.position.set(offsets[i][0], 0, offsets[i][1]);
+ grp.rotation.z = offsets[i][0] * 2.2;
+ grp.rotation.x = -offsets[i][1] * 2.2;
+ sponge.add(grp);
+ }
+ sponge.scale.setScalar(scale);
+ return sponge;
+ }
+
+ function createBrainCoral(colorHex, grooveHex, glowHex, scale = 1.0) {
+ const domeGeo = new THREE.SphereGeometry(0.16, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.55);
+ domeGeo.scale(1.15, 0.75, 1.05);
+ const pos = domeGeo.attributes.position;
+ const colors = new Float32Array(pos.count * 3);
+ const cRidge = new THREE.Color(colorHex);
+ const cGroove = new THREE.Color(grooveHex);
+ const cOut = new THREE.Color();
+
+ for (let i = 0; i < pos.count; i++) {
+ const vx = pos.getX(i);
+ const vy = pos.getY(i);
+ const vz = pos.getZ(i);
+ const maze = Math.sin(vx * 55 + Math.cos(vz * 45) * 2.2) * Math.cos(vy * 50 + vx * 30);
+ const disp = maze * 0.008;
+ pos.setXYZ(i, vx + vx * disp * 4, vy + Math.abs(disp), vz + vz * disp * 4);
+ cOut.copy(maze > 0 ? cRidge : cGroove);
+ colors[i * 3] = cOut.r;
+ colors[i * 3 + 1] = cOut.g;
+ colors[i * 3 + 2] = cOut.b;
+ }
+ domeGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+ domeGeo.computeVertexNormals();
+
+ const mat = new THREE.MeshStandardMaterial({
+ vertexColors: true, roughness: 0.55,
+ emissive: new THREE.Color(glowHex), emissiveIntensity: 0.0
+ });
+ nightGlowProps.push({ mat, strength: 0.8 });
+ const mesh = new THREE.Mesh(domeGeo, mat);
+ mesh.scale.setScalar(scale);
+ return mesh;
+ }
+
+ // Sea Fan / Gorgonian Coral (海扇珊瑚 - 網狀扇形珊瑚)
+ function createSeaFanCoral(colorHex, glowHex, scale = 1.0) {
+ const fan = new THREE.Group();
+ const mat = new THREE.MeshStandardMaterial({
+ color: colorHex, roughness: 0.5, side: THREE.DoubleSide,
+ emissive: new THREE.Color(glowHex), emissiveIntensity: 0.0
+ });
+ nightGlowProps.push({ mat, strength: 0.9 });
+
+ const ribCount = 9;
+ for (let r = 0; r < ribCount; r++) {
+ const frac = (r / (ribCount - 1)) * 2 - 1; // -1 to +1
+ const len = 0.28 * (1.0 - Math.abs(frac) * 0.28);
+ const ribGeo = new THREE.CylinderGeometry(0.004, 0.011, len, 6);
+ ribGeo.translate(0, len * 0.5, 0);
+ const rib = new THREE.Mesh(ribGeo, mat);
+ rib.rotation.z = frac * 0.72;
+ rib.rotation.x = Math.sin(r * 1.4) * 0.08;
+ fan.add(rib);
+ }
+ // Cross-vein lattice arcs
+ for (const arcR of [0.1, 0.16, 0.22]) {
+ const arc = new THREE.Mesh(new THREE.TorusGeometry(arcR, 0.0045, 5, 18, Math.PI * 0.72), mat);
+ arc.rotation.z = Math.PI * 0.14;
+ fan.add(arc);
+ }
+ fan.scale.setScalar(scale);
+ return fan;
+ }
+
+ // 11 Branching Staghorn Coral clusters
+ const CORAL_SPECS = [
+ { x: -1.18, z: -0.45, c: 0xf43f5e, g: 0xff4d94, s: 1.08 },
+ { x: 1.05, z: 0.42, c: 0xf97316, g: 0xfb923c, s: 0.98 },
+ { x: -0.15, z: 0.92, c: 0xa855f7, g: 0xd946ef, s: 0.95 },
+ { x: 0.65, z: -0.78, c: 0xec4899, g: 0xf472b6, s: 0.92 },
+ { x: -0.82, z: 0.88, c: 0xf59e0b, g: 0xfde047, s: 0.88 },
+ { x: 1.32, z: -0.62, c: 0xfb7185, g: 0xfda4af, s: 0.85 },
+ { x: -1.35, z: 0.35, c: 0x38bdf8, g: 0x7dd3fc, s: 0.82 },
+ { x: 0.18, z: -1.38, c: 0xf97316, g: 0xfdba74, s: 0.9 },
+ { x: -0.62, z: -1.05, c: 0xe879f9, g: 0xf0abfc, s: 0.86 },
+ { x: 0.98, z: 0.98, c: 0xf43f5e, g: 0xff4d94, s: 0.84 },
+ { x: -0.05, z: 0.25, c: 0xfbbf24, g: 0xfef08a, s: 0.78 }
+ ];
+ for (const cr of CORAL_SPECS) {
+ const mesh = createBranchingCoral(cr.c, cr.g, cr.s);
+ mesh.position.set(cr.x, getFloorY(cr.x, cr.z), cr.z);
+ seabedGroup.add(mesh);
+ }
+
+ // 6 Tube Sponge clusters
+ const SPONGE_SPECS = [
+ { x: 0.88, z: -0.12, c: 0xfbbf24, g: 0xfef08a, s: 1.0 },
+ { x: -0.52, z: -0.35, c: 0xc084fc, g: 0xe879f9, s: 0.92 },
+ { x: 0.12, z: 0.62, c: 0xfb7185, g: 0xfda4af, s: 0.88 },
+ { x: -1.12, z: -0.82, c: 0x2dd4bf, g: 0x5eead4, s: 0.86 },
+ { x: 1.28, z: 0.68, c: 0xf59e0b, g: 0xfde047, s: 0.85 },
+ { x: -0.18, z: -0.18, c: 0xf472b6, g: 0xf9a8d4, s: 0.82 }
+ ];
+ for (const spg of SPONGE_SPECS) {
+ const mesh = createTubeSponge(spg.c, spg.g, spg.s);
+ mesh.position.set(spg.x, getFloorY(spg.x, spg.z), spg.z);
+ seabedGroup.add(mesh);
+ }
+
+ // 4 Brain Corals
+ const BRAIN_SPECS = [
+ { x: -0.25, z: 0.15, c: 0x4ade80, gr: 0x14532d, g: 0x22c55e, s: 1.05 },
+ { x: 0.68, z: 0.65, c: 0xfbbf24, gr: 0x78350f, g: 0xf59e0b, s: 0.92 },
+ { x: -0.85, z: 0.12, c: 0x38bdf8, gr: 0x1e3a8a, g: 0x0ea5e9, s: 0.88 },
+ { x: 0.35, z: -0.52, c: 0xfb7185, gr: 0x881337, g: 0xf43f5e, s: 0.9 }
+ ];
+ for (const br of BRAIN_SPECS) {
+ const mesh = createBrainCoral(br.c, br.gr, br.g, br.s);
+ mesh.position.set(br.x, getFloorY(br.x, br.z), br.z);
+ seabedGroup.add(mesh);
+ }
+
+ // 5 Sea Fan Gorgonian Corals
+ const SEAFAN_SPECS = [
+ { x: -1.05, z: -0.22, c: 0xe11d48, g: 0xfb7185, s: 1.05, rot: 0.4 },
+ { x: 1.15, z: -0.25, c: 0xd97706, g: 0xfbbf24, s: 1.0, rot: -0.5 },
+ { x: -0.45, z: 1.18, c: 0x9333ea, g: 0xc084fc, s: 0.95, rot: 0.2 },
+ { x: 0.58, z: -1.12, c: 0xec4899, g: 0xf472b6, s: 0.95, rot: 0.8 },
+ { x: 0.55, z: 1.15, c: 0xf97316, g: 0xfb923c, s: 0.9, rot: -0.3 }
+ ];
+ for (const sf of SEAFAN_SPECS) {
+ const mesh = createSeaFanCoral(sf.c, sf.g, sf.s);
+ mesh.position.set(sf.x, getFloorY(sf.x, sf.z), sf.z);
+ mesh.rotation.y = sf.rot;
+ seabedGroup.add(mesh);
+ }
+
+ // 3H. Giant Tridacna Clam with Glowing Mantle & Pearl
+ function createGiantClam() {
+ const clam = new THREE.Group();
+ const shellMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.45, side: THREE.DoubleSide });
+ const mantleMat = new THREE.MeshStandardMaterial({
+ color: 0x0ea5e9, roughness: 0.35,
+ emissive: new THREE.Color(0x38bdf8), emissiveIntensity: 0.0
+ });
+ nightGlowProps.push({ mat: mantleMat, strength: 1.15 });
+
+ const shellGeo = new THREE.SphereGeometry(0.18, 16, 12, 0, Math.PI, 0, Math.PI * 0.55);
+ shellGeo.scale(1.25, 0.55, 0.95);
+
+ const lowerShell = new THREE.Mesh(shellGeo, shellMat);
+ lowerShell.rotation.x = Math.PI;
+ lowerShell.position.y = 0.09;
+ clam.add(lowerShell);
+
+ const upperShell = new THREE.Mesh(shellGeo, shellMat);
+ upperShell.position.set(0, 0.09, -0.05);
+ upperShell.rotation.x = -0.58;
+ clam.add(upperShell);
+
+ const mantle = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.028, 8, 18, Math.PI), mantleMat);
+ mantle.rotation.x = Math.PI / 2;
+ mantle.position.set(0, 0.09, 0.02);
+ clam.add(mantle);
+
+ const pearlMat = new THREE.MeshPhysicalMaterial({
+ color: 0xffffff, roughness: 0.1, metalness: 0.1, clearcoat: 1.0,
+ emissive: new THREE.Color(0xe0f2fe), emissiveIntensity: 0.25
+ });
+ nightGlowProps.push({ mat: pearlMat, strength: 1.3 });
+ const pearl = new THREE.Mesh(new THREE.SphereGeometry(0.036, 14, 14), pearlMat);
+ pearl.position.set(0, 0.095, 0.02);
+ clam.add(pearl);
+
+ return clam;
+ }
+ const clamMesh = createGiantClam();
+ clamMesh.position.set(0.45, getFloorY(0.45, 0.25), 0.25);
+ clamMesh.rotation.y = -0.45;
+ seabedGroup.add(clamMesh);
+
+ // 4. Multi-Species Aquatic Flora (22 Lush Clusters across 5 Distinct Plant Varieties)
+ const seaweeds = [];
+
+ function createRibbonBlade(height, width, baseColorHex, tipColorHex) {
+ const segsY = 14;
+ const geo = new THREE.PlaneGeometry(width, height, 2, segsY);
+ geo.translate(0, height * 0.5, 0);
+
+ const pos = geo.attributes.position;
+ const colors = new Float32Array(pos.count * 3);
+ const cBase = new THREE.Color(baseColorHex);
+ const cTip = new THREE.Color(tipColorHex);
+ const cTemp = new THREE.Color();
+
+ for (let i = 0; i < pos.count; i++) {
+ const y = pos.getY(i);
+ const x = pos.getX(i);
+ const t = THREE.MathUtils.clamp(y / height, 0, 1);
+
+ const taper = Math.sin(Math.pow(t, 0.65) * Math.PI * 0.88) * 1.15 + (1 - t) * 0.25;
+ const ruffle = Math.sin(t * Math.PI * 5.0) * 0.02 * Math.sign(x);
+ pos.setX(i, x * taper + ruffle);
+ pos.setZ(i, Math.sin(t * Math.PI * 2.2) * 0.035);
+
+ cTemp.copy(cBase).lerp(cTip, Math.pow(t, 0.85));
+ colors[i * 3] = cTemp.r;
+ colors[i * 3 + 1] = cTemp.g;
+ colors[i * 3 + 2] = cTemp.b;
+ }
+ geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+ geo.computeVertexNormals();
+
+ const mat = new THREE.MeshStandardMaterial({
+ vertexColors: true, roughness: 0.46, metalness: 0.04,
+ side: THREE.DoubleSide, transparent: true, opacity: 0.92
+ });
+ const mesh = new THREE.Mesh(geo, mat);
+ mesh.userData.restPos = new Float32Array(pos.array);
+ mesh.userData.height = height;
+ return mesh;
+ }
+
+ function createBroadSwordLeaf(height, maxWidth) {
+ const segsY = 12;
+ const geo = new THREE.PlaneGeometry(maxWidth, height, 2, segsY);
+ geo.translate(0, height * 0.5, 0);
+ const pos = geo.attributes.position;
+ const colors = new Float32Array(pos.count * 3);
+ const cStem = new THREE.Color(0x14532d);
+ const cLeaf = new THREE.Color(0x4ade80);
+ const cTemp = new THREE.Color();
+
+ for (let i = 0; i < pos.count; i++) {
+ const y = pos.getY(i);
+ const x = pos.getX(i);
+ const t = THREE.MathUtils.clamp(y / height, 0, 1);
+ const widthProfile = t < 0.25 ? 0.18 : Math.sin(((t - 0.25) / 0.75) * Math.PI);
+ pos.setX(i, x * widthProfile);
+ pos.setZ(i, Math.abs(x) * 0.18 + Math.sin(t * Math.PI) * 0.06);
+
+ cTemp.copy(cStem).lerp(cLeaf, Math.pow(t, 0.7));
+ colors[i * 3] = cTemp.r;
+ colors[i * 3 + 1] = cTemp.g;
+ colors[i * 3 + 2] = cTemp.b;
+ }
+ geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+ geo.computeVertexNormals();
+
+ const mat = new THREE.MeshStandardMaterial({
+ vertexColors: true, roughness: 0.42, side: THREE.DoubleSide
+ });
+ const mesh = new THREE.Mesh(geo, mat);
+ mesh.userData.restPos = new Float32Array(pos.array);
+ mesh.userData.height = height;
+ return mesh;
+ }
+
+ function createRedStemPlant(height) {
+ const stemGroup = new THREE.Group();
+ const stemGeo = new THREE.CylinderGeometry(0.008, 0.013, height, 6);
+ stemGeo.translate(0, height * 0.5, 0);
+ const stemMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.5 });
+ stemGroup.add(new THREE.Mesh(stemGeo, stemMat));
+
+ const leafGeo = new THREE.CircleGeometry(0.032, 7);
+ leafGeo.scale(1.4, 0.65, 1.0);
+ leafGeo.translate(0.036, 0, 0);
+
+ const tiers = Math.floor(height / 0.11);
+ for (let k = 1; k <= tiers; k++) {
+ const t = k / tiers;
+ const y = t * height * 0.95;
+ const leafColor = new THREE.Color(0xb91c1c).lerp(new THREE.Color(0xfda4af), t);
+ const leafMat = new THREE.MeshStandardMaterial({
+ color: leafColor, roughness: 0.45, side: THREE.DoubleSide,
+ emissive: new THREE.Color(0xf43f5e), emissiveIntensity: 0.0
+ });
+ nightGlowProps.push({ mat: leafMat, strength: 0.35 });
+
+ for (const side of [0, Math.PI]) {
+ const leaf = new THREE.Mesh(leafGeo, leafMat);
+ leaf.position.y = y;
+ leaf.rotation.y = side + k * 0.95;
+ leaf.rotation.z = 0.25;
+ leaf.scale.setScalar(1.05 - t * 0.35);
+ stemGroup.add(leaf);
+ }
+ }
+ return stemGroup;
+ }
+
+ function createBladderKelp(height) {
+ const kelpGroup = new THREE.Group();
+ const blade = createRibbonBlade(height, 0.11, 0x115e59, 0x2dd4bf);
+ kelpGroup.add(blade);
+
+ const bladderGeo = new THREE.SphereGeometry(0.022, 8, 8);
+ const bladderMat = new THREE.MeshPhysicalMaterial({
+ color: 0x5eead4, roughness: 0.25,
+ emissive: new THREE.Color(0x2dd4bf), emissiveIntensity: 0.0
+ });
+ nightGlowProps.push({ mat: bladderMat, strength: 0.55 });
+
+ for (let b = 1; b <= 4; b++) {
+ const frac = b / 5;
+ const bladder = new THREE.Mesh(bladderGeo, bladderMat);
+ bladder.position.set((b % 2 === 0 ? 1 : -1) * 0.035, height * frac, 0);
+ kelpGroup.add(bladder);
+ }
+ return { group: kelpGroup, blade };
+ }
+
+ function createCorkscrewBlade(height) {
+ const segsY = 18;
+ const geo = new THREE.PlaneGeometry(0.065, height, 2, segsY);
+ geo.translate(0, height * 0.5, 0);
+ const pos = geo.attributes.position;
+ const colors = new Float32Array(pos.count * 3);
+ const cBase = new THREE.Color(0x15803d);
+ const cTip = new THREE.Color(0xbef264);
+ const cTemp = new THREE.Color();
+
+ for (let i = 0; i < pos.count; i++) {
+ const y = pos.getY(i);
+ const x = pos.getX(i);
+ const t = THREE.MathUtils.clamp(y / height, 0, 1);
+ const twist = t * Math.PI * 5.5;
+ const width = x * (1.0 - t * 0.65);
+ pos.setX(i, Math.cos(twist) * width);
+ pos.setZ(i, Math.sin(twist) * width);
+
+ cTemp.copy(cBase).lerp(cTip, t);
+ colors[i * 3] = cTemp.r;
+ colors[i * 3 + 1] = cTemp.g;
+ colors[i * 3 + 2] = cTemp.b;
+ }
+ geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+ geo.computeVertexNormals();
+
+ const mat = new THREE.MeshStandardMaterial({
+ vertexColors: true, roughness: 0.45, side: THREE.DoubleSide
+ });
+ const mesh = new THREE.Mesh(geo, mat);
+ mesh.userData.restPos = new Float32Array(pos.array);
+ mesh.userData.height = height;
+ return mesh;
+ }
+
+ const PLANT_PALETTES = [
+ { base: 0x134e4a, tip: 0x5eead4 },
+ { base: 0x166534, tip: 0x86efac },
+ { base: 0x1e5631, tip: 0xa7f3d0 },
+ { base: 0x2d6a4f, tip: 0x95d5b2 }
+ ];
+
+ for (let c = 0; c < 22; c++) {
+ const clusterAngle = (c / 22) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+ const clusterRad = 0.28 + Math.random() * 1.68;
+ const cx = Math.cos(clusterAngle) * clusterRad;
+ const cz = Math.sin(clusterAngle) * clusterRad;
+ const cy = getFloorY(cx, cz) - 0.01;
+ const variety = c % 5;
+
+ if (variety === 0) {
+ const pal = PLANT_PALETTES[c % PLANT_PALETTES.length];
+ for (let b = 0; b < 5; b++) {
+ const h = 0.9 + Math.random() * 1.2;
+ const blade = createRibbonBlade(h, 0.09, pal.base, pal.tip);
+ const ang = (b / 5) * Math.PI * 2;
+ blade.position.set(cx + Math.cos(ang) * 0.08, cy, cz + Math.sin(ang) * 0.08);
+ blade.rotation.y = ang + Math.random() * 0.6;
+ tankGroup.add(blade);
+ seaweeds.push({ mesh: blade, phase: c + b * 0.5, freq: 1.5, amp: 0.095 });
+ }
+ } else if (variety === 1) {
+ for (let b = 0; b < 5; b++) {
+ const h = 0.65 + Math.random() * 0.55;
+ const leaf = createBroadSwordLeaf(h, 0.22);
+ const ang = (b / 5) * Math.PI * 2 + 0.3;
+ leaf.position.set(cx + Math.cos(ang) * 0.05, cy, cz + Math.sin(ang) * 0.05);
+ leaf.rotation.y = ang;
+ leaf.rotation.z = 0.24;
+ tankGroup.add(leaf);
+ seaweeds.push({ mesh: leaf, phase: c * 0.8 + b, freq: 1.15, amp: 0.065 });
+ }
+ } else if (variety === 2) {
+ for (let s = 0; s < 4; s++) {
+ const h = 0.75 + Math.random() * 0.75;
+ const stem = createRedStemPlant(h);
+ const ang = (s / 4) * Math.PI * 2;
+ stem.position.set(cx + Math.cos(ang) * 0.09, cy, cz + Math.sin(ang) * 0.09);
+ tankGroup.add(stem);
+ seaweeds.push({ group: stem, phase: c + s * 0.7, freq: 1.4, amp: 0.07 });
+ }
+ } else if (variety === 3) {
+ for (let k = 0; k < 3; k++) {
+ const h = 1.1 + Math.random() * 0.95;
+ const kelp = createBladderKelp(h);
+ const ang = (k / 3) * Math.PI * 2;
+ kelp.group.position.set(cx + Math.cos(ang) * 0.09, cy, cz + Math.sin(ang) * 0.09);
+ kelp.group.rotation.y = ang;
+ tankGroup.add(kelp.group);
+ seaweeds.push({ mesh: kelp.blade, phase: c + k, freq: 1.6, amp: 0.11 });
+ }
+ } else {
+ for (let t = 0; t < 5; t++) {
+ const h = 0.8 + Math.random() * 0.85;
+ const cork = createCorkscrewBlade(h);
+ const ang = (t / 5) * Math.PI * 2;
+ cork.position.set(cx + Math.cos(ang) * 0.07, cy, cz + Math.sin(ang) * 0.07);
+ tankGroup.add(cork);
+ seaweeds.push({ mesh: cork, phase: c + t * 0.6, freq: 1.45, amp: 0.08 });
+ }
+ }
+ }
+
+ // 5. Realistic Refractive & Specular Air Bubbles (菲涅爾超透亮水膜＋頂部主反光與底部焦散反光氣泡)
+ const bubbles = [];
+ const bubbleGeo = new THREE.SphereGeometry(0.036, 22, 18);
+ const bubbleMat = new THREE.ShaderMaterial({
+ transparent: true,
+ depthWrite: false,
+ uniforms: {
+ uNight: { value: 0.0 }
+ },
+ vertexShader: `
+ varying vec3 vNormalView;
+ varying vec3 vViewDir;
+ void main() {
+ vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+ vNormalView = normalize(normalMatrix * normal);
+ vViewDir = normalize(-mvPos.xyz);
+ gl_Position = projectionMatrix * mvPos;
+ }
+ `,
+ fragmentShader: `
+ uniform float uNight;
+ varying vec3 vNormalView;
+ varying vec3 vViewDir;
+ void main() {
+ vec3 N = normalize(vNormalView);
+ vec3 V = normalize(vViewDir);
+ float ndotv = clamp(dot(N, V), 0.0, 1.0);
+
+ // Crystal-clear transparent center with sharp refractive Fresnel rim
+ float fresnel = pow(1.0 - ndotv, 2.8);
+
+ // Primary sharp overhead light reflection + secondary bottom caustics reflection
+ vec3 L1 = normalize(vec3(0.42, 0.78, 0.46));
+ vec3 H1 = normalize(L1 + V);
+ float specMain = pow(max(dot(N, H1), 0.0), 72.0) * 1.45;
+
+ vec3 L2 = normalize(vec3(-0.35, -0.72, 0.55));
+ vec3 H2 = normalize(L2 + V);
+ float specSub = pow(max(dot(N, H2), 0.0), 24.0) * 0.45;
+
+ vec3 dayRim = vec3(0.86, 0.98, 1.0);
+ vec3 nightRim = vec3(0.45, 0.88, 1.0);
+ vec3 rimColor = mix(dayRim, nightRim, uNight);
+
+ vec3 col = rimColor * (fresnel * 0.95 + specSub) + vec3(1.0) * specMain;
+ float alpha = clamp(0.03 + fresnel * 0.78 + specMain * 0.95 + specSub * 0.42, 0.0, 0.96);
+ gl_FragColor = vec4(col, alpha);
+ }
+ `
+ });
+
+ for (let i = 0; i < 42; i++) {
+ const b = new THREE.Mesh(bubbleGeo, bubbleMat);
+ const s = 0.42 + Math.random() * 1.15;
+ b.scale.setScalar(s);
+ resetBubble(b, true);
+ tankGroup.add(b);
+ bubbles.push({
+ mesh: b,
+ baseScale: s,
+ speed: 0.42 + Math.random() * 0.45,
+ wobble: Math.random() * 10
+ });
+ }
+
+ function resetBubble(mesh, randomY = false) {
+ const r = Math.random() * 1.75;
+ const a = Math.random() * Math.PI * 2;
+ mesh.position.x = Math.cos(a) * r;
+ mesh.position.z = Math.sin(a) * r;
+ const minY = FLOOR_BASE_Y + (r * r) * 0.08 + 0.1;
+ mesh.position.y = randomY ? (minY + Math.random() * (WATER_Y - minY)) : minY;
+ }
+
+ // 5B. Benthic & Plant-Climbing Creatures: Shrimp (蝦子穿梭水草與底砂), Crabs (螃蟹橫行揮螯), Crawling Starfish (緩步海星)
+ const crawlers = [];
+
+ function createShrimp(primaryHex, stripeHex, glowHex) {
+ const shrimp = new THREE.Group();
+ const bodyMat = new THREE.MeshPhysicalMaterial({
+ color: primaryHex,
+ roughness: 0.22,
+ transparent: true,
+ opacity: 0.9,
+ clearcoat: 0.75,
+ emissive: new THREE.Color(glowHex),
+ emissiveIntensity: 0.0
+ });
+ const bandMat = new THREE.MeshPhysicalMaterial({
+ color: stripeHex,
+ roughness: 0.26,
+ emissive: new THREE.Color(0xffffff),
+ emissiveIntensity: 0.0
+ });
+ nightGlowProps.push({ mat: bodyMat, strength: 0.95 });
+ nightGlowProps.push({ mat: bandMat, strength: 0.65 });
+
+ const segs = [
+ { x: 0.055, y: 0.022, r: 0.021, mat: bodyMat },
+ { x: 0.025, y: 0.028, r: 0.022, mat: bandMat },
+ { x: -0.005, y: 0.031, r: 0.02, mat: bodyMat },
+ { x: -0.032, y: 0.027, r: 0.017, mat: bandMat },
+ { x: -0.056, y: 0.019, r: 0.014, mat: bodyMat },
+ { x: -0.076, y: 0.009, r: 0.01, mat: bandMat }
+ ];
+ for (const s of segs) {
+ const segGeo = new THREE.SphereGeometry(s.r, 10, 8);
+ segGeo.scale(1.25, 0.95, 0.82);
+ const m = new THREE.Mesh(segGeo, s.mat);
+ m.position.set(s.x, s.y, 0);
+ shrimp.add(m);
+ }
+
+ const rostrum = new THREE.Mesh(new THREE.ConeGeometry(0.005, 0.035, 5), bodyMat);
+ rostrum.rotation.z = -Math.PI / 2 + 0.2;
+ rostrum.position.set(0.088, 0.028, 0);
+ shrimp.add(rostrum);
+
+ const eyeMat = new THREE.MeshBasicMaterial({ color: 0x090d16 });
+ for (const side of [1, -1]) {
+ const eye = new THREE.Mesh(new THREE.SphereGeometry(0.0065, 8, 8), eyeMat);
+ eye.position.set(0.074, 0.032, side * 0.014);
+ shrimp.add(eye);
+ }
+
+ const antMat = new THREE.MeshStandardMaterial({
+ color: 0xffffff, roughness: 0.3,
+ emissive: new THREE.Color(glowHex), emissiveIntensity: 0.0
+ });
+ nightGlowProps.push({ mat: antMat, strength: 0.7 });
+ const antennae = [];
+ for (const side of [1, -1]) {
+ for (const idx of [0, 1]) {
+ const antCurve = new THREE.CatmullRomCurve3([
+ new THREE.Vector3(0.08, 0.025, side * 0.008),
+ new THREE.Vector3(0.13, 0.045 + idx * 0.02, side * (0.035 + idx * 0.02)),
+ new THREE.Vector3(0.18, 0.075 + idx * 0.035, side * (0.07 + idx * 0.035))
+ ]);
+ const antMesh = new THREE.Mesh(new THREE.TubeGeometry(antCurve, 10, 0.0018, 4, false), antMat);
+ shrimp.add(antMesh);
+ antennae.push(antMesh);
+ }
+ }
+
+ const tailPivot = new THREE.Group();
+ tailPivot.position.set(-0.084, 0.006, 0);
+ for (const side of [-0.35, 0, 0.35]) {
+ const blade = new THREE.Mesh(new THREE.CircleGeometry(0.018, 6), bandMat);
+ blade.scale.set(1.5, 0.65, 1.0);
+ blade.rotation.x = Math.PI / 2;
+ blade.rotation.z = side;
+ blade.position.x = -0.016;
+ tailPivot.add(blade);
+ }
+ shrimp.add(tailPivot);
+
+ const legs = [];
+ const legGeo = new THREE.CylinderGeometry(0.0018, 0.0012, 0.028, 5);
+ legGeo.translate(0, -0.014, 0);
+ for (let p = 0; p < 4; p++) {
+ for (const side of [1, -1]) {
+ const leg = new THREE.Mesh(legGeo, bodyMat);
+ leg.position.set(0.045 - p * 0.02, 0.018, side * 0.013);
+ leg.rotation.x = side * 0.45;
+ shrimp.add(leg);
+ legs.push({ mesh: leg, side, idx: p });
+ }
+ }
+
+ shrimp.scale.setScalar(1.18);
+ return { root: shrimp, legs, antennae, tailPivot };
+ }
+
+ function createCrab(shellHex, clawHex, glowHex) {
+ const crab = new THREE.Group();
+ const shellMat = new THREE.MeshStandardMaterial({
+ color: shellHex, roughness: 0.38, metalness: 0.08,
+ emissive: new THREE.Color(glowHex), emissiveIntensity: 0.0
+ });
+ const clawMat = new THREE.MeshStandardMaterial({
+ color: clawHex, roughness: 0.35,
+ emissive: new THREE.Color(glowHex), emissiveIntensity: 0.0
+ });
+ nightGlowProps.push({ mat: shellMat, strength: 0.85 });
+ nightGlowProps.push({ mat: clawMat, strength: 0.95 });
+
+ const bodyGeo = new THREE.SphereGeometry(0.068, 16, 12);
+ bodyGeo.scale(1.32, 0.46, 1.02);
+ const body = new THREE.Mesh(bodyGeo, shellMat);
+ body.position.y = 0.036;
+ crab.add(body);
+
+ const eyeMat = new THREE.MeshBasicMaterial({ color: 0x05070d });
+ for (const side of [1, -1]) {
+ const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.004, 0.022, 6), shellMat);
+ stalk.position.set(side * 0.024, 0.056, 0.054);
+ stalk.rotation.x = 0.25;
+ const eye = new THREE.Mesh(new THREE.SphereGeometry(0.0065, 8, 8), eyeMat);
+ eye.position.set(side * 0.024, 0.067, 0.058);
+ crab.add(stalk, eye);
+ }
+
+ const claws = [];
+ for (const side of [1, -1]) {
+ const clawPivot = new THREE.Group();
+ clawPivot.position.set(side * 0.078, 0.034, 0.042);
+
+ const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.008, 0.045, 7), clawMat);
+ arm.rotation.z = -side * 0.7;
+ arm.rotation.x = 0.5;
+ arm.position.set(side * 0.016, 0, 0.016);
+ clawPivot.add(arm);
+
+ const palmGeo = new THREE.SphereGeometry(0.024, 10, 8);
+ palmGeo.scale(1.35, 0.75, 0.85);
+ const palm = new THREE.Mesh(palmGeo, clawMat);
+ palm.position.set(side * 0.022, 0.005, 0.042);
+ palm.rotation.y = -side * 0.65;
+ clawPivot.add(palm);
+
+ const finger = new THREE.Mesh(new THREE.ConeGeometry(0.008, 0.032, 6), clawMat);
+ finger.rotation.z = side * (Math.PI / 2 - 0.25);
+ finger.position.set(-side * 0.004, 0.012, 0.048);
+ clawPivot.add(finger);
+
+ crab.add(clawPivot);
+ claws.push({ pivot: clawPivot, side });
+ }
+
+ const legs = [];
+ for (const side of [1, -1]) {
+ for (let l = 0; l < 4; l++) {
+ const legPivot = new THREE.Group();
+ const zOff = 0.022 - l * 0.018;
+ legPivot.position.set(side * 0.072, 0.03, zOff);
+
+ const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0045, 0.045, 6), shellMat);
+ upper.rotation.z = -side * 1.15;
+ upper.position.set(side * 0.02, 0.006, 0);
+
+ const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.002, 0.048, 6), shellMat);
+ lower.rotation.z = side * 0.28;
+ lower.position.set(side * 0.044, -0.014, 0);
+
+ legPivot.add(upper, lower);
+ crab.add(legPivot);
+ legs.push({ pivot: legPivot, side, idx: l });
+ }
+ }
+
+ crab.scale.setScalar(1.08);
+ return { root: crab, legs, claws };
+ }
+
+ function pickSeabedPoint(maxR = 1.55) {
+ const a = Math.random() * Math.PI * 2;
+ const r = 0.15 + Math.random() * maxR;
+ const x = Math.cos(a) * r;
+ const z = Math.sin(a) * r;
+ return new THREE.Vector3(x, getFloorY(x, z) + 0.012, z);
+ }
+
+ function pickShrimpWaypoint() {
+ const a = Math.random() * Math.PI * 2;
+ const r = 0.2 + Math.random() * 1.48;
+ const x = Math.cos(a) * r;
+ const z = Math.sin(a) * r;
+ const floorY = getFloorY(x, z) + 0.015;
+ const y = Math.random() < 0.58
+ ? floorY + 0.16 + Math.random() * 0.68
+ : floorY;
+ return new THREE.Vector3(x, y, z);
+ }
+
+ const SHRIMP_SPECS = [
+ { c: 0xef4444, s: 0xffffff, g: 0xff5a5f },
+ { c: 0xf97316, s: 0xfef3c7, g: 0xfb923c },
+ { c: 0xec4899, s: 0xfce7f3, g: 0xf472b6 },
+ { c: 0xef4444, s: 0xffffff, g: 0xff5a5f },
+ { c: 0x0ea5e9, s: 0xe0f2fe, g: 0x38bdf8 },
+ { c: 0xf59e0b, s: 0xffffff, g: 0xfacc15 }
+ ];
+ for (const sh of SHRIMP_SPECS) {
+ const obj = createShrimp(sh.c, sh.s, sh.g);
+ const start = pickShrimpWaypoint();
+ obj.root.position.copy(start);
+ tankGroup.add(obj.root);
+ crawlers.push({
+ type: 'shrimp',
+ ...obj,
+ target: pickShrimpWaypoint(),
+ speed: 0.22 + Math.random() * 0.12,
+ phase: Math.random() * Math.PI * 2
+ });
+ }
+
+ const CRAB_SPECS = [
+ { c: 0xdc2626, cl: 0xf97316, g: 0xff5a5f },
+ { c: 0xea580c, cl: 0xfbbf24, g: 0xfb923c },
+ { c: 0x9333ea, cl: 0xf43f5e, g: 0xc084fc },
+ { c: 0xe11d48, cl: 0xfde047, g: 0xf43f5e }
+ ];
+ for (const cb of CRAB_SPECS) {
+ const obj = createCrab(cb.c, cb.cl, cb.g);
+ const start = pickSeabedPoint(1.4);
+ obj.root.position.copy(start);
+ tankGroup.add(obj.root);
+ crawlers.push({
+ type: 'crab',
+ ...obj,
+ target: pickSeabedPoint(1.45),
+ speed: 0.16 + Math.random() * 0.08,
+ phase: Math.random() * Math.PI * 2,
+ pauseTimer: Math.random() * 2.0
+ });
+ }
+
+ const CRAWL_STARS = [
+ { c: 0xfb7185, b: 0xfff1f2, g: 0xff4d94, s: 0.85 },
+ { c: 0x38bdf8, b: 0xf0f9ff, g: 0x7dd3fc, s: 0.82 },
+ { c: 0xfacc15, b: 0xfefce8, g: 0xfde047, s: 0.84 },
+ { c: 0xa855f7, b: 0xf3e8ff, g: 0xd8b4fe, s: 0.8 }
+ ];
+ for (const cs of CRAWL_STARS) {
+ const starMesh = createStarfish(cs.c, cs.b, cs.g, cs.s);
+ const start = pickSeabedPoint(1.45);
+ starMesh.position.copy(start);
+ tankGroup.add(starMesh);
+ crawlers.push({
+ type: 'starfish',
+ root: starMesh,
+ target: pickSeabedPoint(1.5),
+ speed: 0.055 + Math.random() * 0.03,
+ phase: Math.random() * Math.PI * 2
+ });
+ }
+
+ function createGlowTexture() {
+ const c = document.createElement('canvas');
+ c.width = 128;
+ c.height = 128;
+ const ctx = c.getContext('2d');
+ const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+ grad.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+ grad.addColorStop(0.32, 'rgba(255, 255, 255, 0.42)');
+ grad.addColorStop(0.7, 'rgba(255, 255, 255, 0.1)');
+ grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+ ctx.fillStyle = grad;
+ ctx.fillRect(0, 0, 128, 128);
+ return new THREE.CanvasTexture(c);
+ }
+ const glowTexture = createGlowTexture();
+
+ function createFishScaleTexture() {
+ const c = document.createElement('canvas');
+ c.width = 128;
+ c.height = 128;
+ const ctx = c.getContext('2d');
+ ctx.fillStyle = '#808080';
+ ctx.fillRect(0, 0, 128, 128);
+ const rows = 8;
+ const cols = 8;
+ const rw = 128 / cols;
+ const rh = 128 / rows;
+ for (let r = 0; r <= rows; r++) {
+ for (let col = 0; col <= cols; col++) {
+ const cx = (col + (r % 2) * 0.5) * rw;
+ const cy = r * rh;
+ const g = ctx.createRadialGradient(cx - 2, cy, 1, cx, cy, rw * 0.62);
+ g.addColorStop(0, '#ffffff');
+ g.addColorStop(0.7, '#a0a0a0');
+ g.addColorStop(1, '#404040');
+ ctx.fillStyle = g;
+ ctx.beginPath();
+ ctx.arc(cx, cy, rw * 0.6, 0, Math.PI * 2);
+ ctx.fill();
+ }
+ }
+ const tex = new THREE.CanvasTexture(c);
+ tex.wrapS = THREE.RepeatWrapping;
+ tex.wrapT = THREE.RepeatWrapping;
+ tex.repeat.set(3, 2);
+ return tex;
+ }
+ const fishScaleBump = createFishScaleTexture();
+
+ // High-contrast Striped Ribbon Texture for Lionfish Feathery Rays (crimson-maroon, coral-orange, ivory bands)
+ function createLionfishRayTexture() {
+ const c = document.createElement('canvas');
+ c.width = 64;
+ c.height = 256;
+ const ctx = c.getContext('2d');
+ const bands = 12;
+ const bh = 256 / bands;
+ for (let i = 0; i < bands; i++) {
+ ctx.fillStyle = i % 2 === 0 ? '#7f1d1d' : '#fffbeb';
+ ctx.fillRect(0, i * bh, 64, bh);
+ // Subtle coral-orange border between dark & light bands
+ ctx.fillStyle = '#ea580c';
+ ctx.fillRect(0, i * bh, 64, 3);
+ }
+ // Central bright spine quill + soft translucent outer membrane
+ const mask = ctx.createLinearGradient(0, 0, 64, 0);
+ mask.addColorStop(0, 'rgba(255,255,255,0.18)');
+ mask.addColorStop(0.35, 'rgba(255,255,255,0.88)');
+ mask.addColorStop(0.5, 'rgba(255,255,255,1.0)');
+ mask.addColorStop(0.65, 'rgba(255,255,255,0.88)');
+ mask.addColorStop(1, 'rgba(255,255,255,0.18)');
+ ctx.globalCompositeOperation = 'destination-in';
+ ctx.fillStyle = mask;
+ ctx.fillRect(0, 0, 64, 256);
+ return new THREE.CanvasTexture(c);
+ }
+ const lionRayTex = createLionfishRayTexture();
+
+ // 6. Anatomically Detailed Lionfish & Marine Creatures Roster (10 Distinct Species)
+ const lathePoints = [];
+ const latheSteps = 22;
+ for (let i = 0; i <= latheSteps; i++) {
+ const t = i / latheSteps;
+ const x = (t - 0.48) * 0.36;
+ const radius = Math.sin(Math.pow(t, 0.72) * Math.PI) * 0.105 * (0.45 + 0.65 * Math.sin(t * Math.PI * 0.85));
+ lathePoints.push(new THREE.Vector2(Math.max(0.002, radius), x));
+ }
+ const baseFishTorsoGeo = new THREE.LatheGeometry(lathePoints, 24);
+ baseFishTorsoGeo.rotateZ(-Math.PI / 2);
+
+ const tailShape = new THREE.Shape();
+ tailShape.moveTo(0, 0);
+ tailShape.quadraticCurveTo(-0.07, 0.1, -0.19, 0.13);
+ tailShape.quadraticCurveTo(-0.13, 0.03, -0.11, 0);
+ tailShape.quadraticCurveTo(-0.13, -0.03, -0.19, -0.13);
+ tailShape.quadraticCurveTo(-0.07, -0.1, 0, 0);
+ const caudalFinGeo = new THREE.ShapeGeometry(tailShape, 14);
+
+ const fanTailShape = new THREE.Shape();
+ fanTailShape.moveTo(0, 0.02);
+ fanTailShape.quadraticCurveTo(-0.12, 0.14, -0.22, 0.09);
+ fanTailShape.quadraticCurveTo(-0.25, 0, -0.22, -0.09);
+ fanTailShape.quadraticCurveTo(-0.12, -0.14, 0, -0.02);
+ const fanTailGeo = new THREE.ShapeGeometry(fanTailShape, 14);
+
+ const dorsalShape = new THREE.Shape();
+ dorsalShape.moveTo(-0.05, 0);
+ dorsalShape.quadraticCurveTo(0.01, 0.095, -0.1, 0.105);
+ dorsalShape.quadraticCurveTo(-0.08, 0.035, -0.09, 0);
+ const dorsalFinGeo = new THREE.ShapeGeometry(dorsalShape, 12);
+
+ const pecShape = new THREE.Shape();
+ pecShape.moveTo(0, 0);
+ pecShape.quadraticCurveTo(-0.055, 0.05, -0.105, 0.028);
+ pecShape.quadraticCurveTo(-0.065, -0.028, 0, 0);
+ const pecFinGeo = new THREE.ShapeGeometry(pecShape, 10);
+
+ const angelSailTop = new THREE.Shape();
+ angelSailTop.moveTo(0.03, 0);
+ angelSailTop.quadraticCurveTo(0.01, 0.16, -0.18, 0.27);
+ angelSailTop.quadraticCurveTo(-0.08, 0.09, -0.08, 0);
+ const angelSailTopGeo = new THREE.ShapeGeometry(angelSailTop, 12);
+
+ const angelSailBot = new THREE.Shape();
+ angelSailBot.moveTo(0.03, 0);
+ angelSailBot.quadraticCurveTo(0.01, -0.16, -0.18, -0.27);
+ angelSailBot.quadraticCurveTo(-0.08, -0.09, -0.08, 0);
+ const angelSailBotGeo = new THREE.ShapeGeometry(angelSailBot, 12);
+
+ // Graceful S-curved feathery ribbon ray with wide lower webbing & delicate swept-back tip
+ function createCurvedLionRayGeo(length, width, archBack) {
+ const geo = new THREE.PlaneGeometry(width, length, 2, 12);
+ geo.translate(0, length * 0.5, 0);
+ const pos = geo.attributes.position;
+ for (let i = 0; i < pos.count; i++) {
+ const y = pos.getY(i);
+ const x = pos.getX(i);
+ const t = y / length;
+ // Wide scalloped membrane on lower 48%, tapering smoothly into slender plume tip
+ const widthProfile = t < 0.48
+ ? (1.0 + Math.sin((t / 0.48) * Math.PI) * 0.22)
+ : Math.max(0.05, 1.0 - (t - 0.48) / 0.52);
+ const sweep = -Math.pow(t, 1.75) * archBack + Math.sin(t * Math.PI * 1.4) * (archBack * 0.18);
+ pos.setX(i, x * widthProfile + sweep);
+ }
+ geo.computeVertexNormals();
+ return geo;
+ }
+
+ const seahorseCurve = new THREE.CatmullRomCurve3([
+ new THREE.Vector3(0.04, 0.16, 0),
+ new THREE.Vector3(0.02, 0.11, 0),
+ new THREE.Vector3(-0.03, 0.03, 0),
+ new THREE.Vector3(0.01, -0.06, 0),
+ new THREE.Vector3(0.03, -0.13, 0),
+ new THREE.Vector3(0.07, -0.16, 0),
+ new THREE.Vector3(0.05, -0.12, 0)
+ ]);
+ const seahorseBodyGeo = new THREE.TubeGeometry(seahorseCurve, 28, 0.026, 12, false);
+ const shPos = seahorseBodyGeo.attributes.position;
+ for (let i = 0; i < shPos.count; i++) {
+ const ringIdx = Math.floor(i / 13);
+ const t = ringIdx / 28;
+ const center = seahorseCurve.getPointAt(THREE.MathUtils.clamp(t, 0, 1));
+ let mult = 1.0;
+ if (t < 0.15) mult = 1.15;
+ else if (t < 0.25) mult = 0.72;
+ else if (t < 0.52) mult = 1.48;
+ else mult = THREE.MathUtils.lerp(0.95, 0.22, (t - 0.52) / 0.48);
+ shPos.setXYZ(
+ i,
+ center.x + (shPos.getX(i) - center.x) * mult,
+ center.y + (shPos.getY(i) - center.y) * mult,
+ center.z + (shPos.getZ(i) - center.z) * mult * 0.78
+ );
+ }
+ seahorseBodyGeo.computeVertexNormals();
+
+ const jellyPoints = [];
+ for (let i = 0; i <= 14; i++) {
+ const t = i / 14;
+ const angle = t * Math.PI * 0.56;
+ const r = Math.sin(angle) * 0.135;
+ const y = Math.cos(angle) * 0.11;
+ jellyPoints.push(new THREE.Vector2(r, y));
+ }
+ const jellyBellGeo = new THREE.LatheGeometry(jellyPoints, 22);
+
+ const MARINE_SPECIES = [
+ {
+ name: '獅子魚', archetype: 'lionfish',
+ body: 0x991b1b, belly: 0xfef2f2, stripe: 0xffffff, fin: 0xfca5a5, glow: 0xff5a5f,
+ bodyScale: [1.5, 1.08, 0.56], baseScale: 0.58, speed: 0.36
+ },
+ {
+ name: '海馬', archetype: 'seahorse',
+ body: 0xf59e0b, belly: 0xfef08a, stripe: 0xd97706, fin: 0xfde047, glow: 0xfacc15,
+ bodyScale: [1.0, 1.0, 1.0], baseScale: 0.62, speed: 0.34
+ },
+ {
+ name: '小丑魚', archetype: 'clownfish',
+ body: 0xff5e1a, belly: 0xffedd5, stripe: 0xffffff, fin: 0xff7b29, glow: 0xff8c42,
+ bodyScale: [1.55, 0.92, 0.52], tailFan: 1.08, baseScale: 0.48, speed: 0.62
+ },
+ {
+ name: '藍倒吊', archetype: 'tang',
+ body: 0x1d4ed8, belly: 0x38bdf8, stripe: 0x0f172a, fin: 0xfacc15, glow: 0x38bdf8,
+ bodyScale: [1.62, 0.98, 0.46], tailFan: 1.18, baseScale: 0.5, speed: 0.68
+ },
+ {
+ name: '神仙魚', archetype: 'angelfish',
+ body: 0xe2e8f0, belly: 0xf8fafc, stripe: 0x1e293b, fin: 0xfbbf24, glow: 0x7dd3fc,
+ bodyScale: [1.22, 1.25, 0.34], tailFan: 1.12, baseScale: 0.52, speed: 0.48
+ },
+ {
+ name: '海月水母', archetype: 'jellyfish',
+ body: 0xc084fc, belly: 0xf3e8ff, stripe: 0xe879f9, fin: 0xd8b4fe, glow: 0xe879f9,
+ bodyScale: [1.0, 1.0, 1.0], baseScale: 0.54, speed: 0.3
+ },
+ {
+ name: '箱河豚', archetype: 'puffer',
+ body: 0xfacc15, belly: 0xfef9c3, stripe: 0x1e293b, fin: 0xfde047, glow: 0xfef08a,
+ bodyScale: [1.18, 1.15, 0.95], tailFan: 0.85, baseScale: 0.46, speed: 0.45
+ },
+ {
+ name: '海金魚', archetype: 'standard',
+ body: 0xf43f5e, belly: 0xfdba74, stripe: 0xfecdd3, fin: 0xfb7185, glow: 0xff4d94,
+ bodyScale: [1.75, 0.85, 0.46], tailFan: 1.32, baseScale: 0.46, speed: 0.66
+ },
+ {
+ name: '日光燈魚', archetype: 'neon',
+ body: 0x0ea5e9, belly: 0xf8fafc, stripe: 0xef4444, fin: 0x38bdf8, glow: 0x2dd4bf,
+ bodyScale: [1.88, 0.78, 0.44], tailFan: 1.12, baseScale: 0.42, speed: 0.72
+ },
+ {
+ name: '角蝶魚', archetype: 'angelfish',
+ body: 0xfef08a, belly: 0xffffff, stripe: 0x090d16, fin: 0xfacc15, glow: 0xfde047,
+ bodyScale: [1.28, 1.2, 0.36], tailFan: 1.08, baseScale: 0.5, speed: 0.52
+ }
+ ];
+
+ const fishes = [];
+
+ function addEyesToHead(parent, eyeX, eyeY, eyeZ, scleraMat, irisColor, radius = 0.021) {
+ const scleraGeo = new THREE.SphereGeometry(radius, 12, 12);
+ const irisGeo = new THREE.SphereGeometry(radius * 0.74, 10, 10);
+ const irisMat = new THREE.MeshStandardMaterial({ color: irisColor, roughness: 0.25 });
+ const pupilGeo = new THREE.SphereGeometry(radius * 0.48, 8, 8);
+ const pupilMat = new THREE.MeshBasicMaterial({ color: 0x05070d });
+
+ for (const side of [1, -1]) {
+ const eye = new THREE.Group();
+ eye.add(new THREE.Mesh(scleraGeo, scleraMat));
+ const iris = new THREE.Mesh(irisGeo, irisMat);
+ iris.position.set(radius * 0.18, radius * 0.06, side * radius * 0.34);
+ const pupil = new THREE.Mesh(pupilGeo, pupilMat);
+ pupil.position.set(radius * 0.26, radius * 0.08, side * radius * 0.54);
+ eye.add(iris, pupil);
+ eye.position.set(eyeX, eyeY, side * eyeZ);
+ parent.add(eye);
+ }
+ }
+
+ function createFish(speciesIdx) {
+ const sp = MARINE_SPECIES[speciesIdx % MARINE_SPECIES.length];
+ const fishRoot = new THREE.Group();
+
+ const torsoMat = new THREE.MeshPhysicalMaterial({
+ vertexColors: true,
+ bumpMap: fishScaleBump,
+ bumpScale: 0.004,
+ roughness: 0.22,
+ metalness: 0.12,
+ iridescence: 0.65,
+ iridescenceIOR: 1.35,
+ clearcoat: 0.85,
+ clearcoatRoughness: 0.14,
+ emissive: new THREE.Color(sp.glow),
+ emissiveIntensity: 0.0
+ });
+
+ const finMat = new THREE.MeshPhysicalMaterial({
+ color: sp.fin,
+ roughness: 0.28,
+ transparent: true,
+ opacity: 0.82,
+ iridescence: 0.45,
+ side: THREE.DoubleSide,
+ emissive: new THREE.Color(sp.glow),
+ emissiveIntensity: 0.0
+ });
+
+ const scleraMat = new THREE.MeshStandardMaterial({
+ color: 0xf8fafc,
+ roughness: 0.15,
+ emissive: new THREE.Color(0xffffff),
+ emissiveIntensity: 0.0
+ });
+
+ let tailPivot = null;
+ let pecLPivot = null;
+ let pecRPivot = null;
+ let lionSpines = [];
+ let jellyBell = null;
+ let jellyTentacles = [];
+
+ if (sp.archetype === 'seahorse') {
+ const shGeo = seahorseBodyGeo.clone();
+ const pos = shGeo.attributes.position;
+ const colors = new Float32Array(pos.count * 3);
+ const cBody = new THREE.Color(sp.body);
+ const cBelly = new THREE.Color(sp.belly);
+ const cStripe = new THREE.Color(sp.stripe);
+ const cOut = new THREE.Color();
+
+ for (let i = 0; i < pos.count; i++) {
+ const vx = pos.getX(i);
+ const vy = pos.getY(i);
+ cOut.copy(vx < 0 ? cBelly : cBody);
+ if (Math.sin(vy * 95.0) > 0.55) {
+ cOut.lerp(cStripe, 0.55);
+ }
+ colors[i * 3] = cOut.r;
+ colors[i * 3 + 1] = cOut.g;
+ colors[i * 3 + 2] = cOut.b;
+ }
+ shGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+ shGeo.computeVertexNormals();
+
+ const shBody = new THREE.Mesh(shGeo, torsoMat);
+ fishRoot.add(shBody);
+
+ const snoutGeo = new THREE.CylinderGeometry(0.008, 0.014, 0.068, 10);
+ snoutGeo.rotateZ(-Math.PI / 2);
+ const snoutMat = new THREE.MeshStandardMaterial({
+ color: sp.body, roughness: 0.3,
+ emissive: new THREE.Color(sp.glow), emissiveIntensity: 0.0
+ });
+ const snout = new THREE.Mesh(snoutGeo, snoutMat);
+ snout.position.set(0.072, 0.145, 0);
+ fishRoot.add(snout);
+
+ const crownGeo = new THREE.ConeGeometry(0.018, 0.032, 6);
+ const crown = new THREE.Mesh(crownGeo, snoutMat);
+ crown.position.set(0.035, 0.192, 0);
+ fishRoot.add(crown);
+
+ addEyesToHead(fishRoot, 0.048, 0.155, 0.022, scleraMat, 0xd97706, 0.014);
+
+ tailPivot = new THREE.Group();
+ tailPivot.position.set(-0.042, 0.035, 0);
+ const shFinGeo = new THREE.PlaneGeometry(0.045, 0.065);
+ shFinGeo.translate(-0.022, 0, 0);
+ const shFin = new THREE.Mesh(shFinGeo, finMat);
+ tailPivot.add(shFin);
+ fishRoot.add(tailPivot);
+
+ pecLPivot = new THREE.Group();
+ pecLPivot.position.set(0.025, 0.135, 0.024);
+ pecLPivot.add(new THREE.Mesh(new THREE.CircleGeometry(0.015, 8), finMat));
+
+ pecRPivot = new THREE.Group();
+ pecRPivot.position.set(0.025, 0.135, -0.024);
+ pecRPivot.add(new THREE.Mesh(new THREE.CircleGeometry(0.015, 8), finMat));
+ fishRoot.add(pecLPivot, pecRPivot);
+
+ } else if (sp.archetype === 'jellyfish') {
+ const jGeo = jellyBellGeo.clone();
+ const pos = jGeo.attributes.position;
+ const colors = new Float32Array(pos.count * 3);
+ const cTop = new THREE.Color(sp.body);
+ const cRim = new THREE.Color(sp.belly);
+ const cOut = new THREE.Color();
+ for (let i = 0; i < pos.count; i++) {
+ const vy = pos.getY(i);
+ const mix = THREE.MathUtils.clamp((vy + 0.02) / 0.13, 0, 1);
+ cOut.copy(cRim).lerp(cTop, mix);
+ colors[i * 3] = cOut.r;
+ colors[i * 3 + 1] = cOut.g;
+ colors[i * 3 + 2] = cOut.b;
+ }
+ jGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+ jGeo.computeVertexNormals();
+
+ const jMat = new THREE.MeshPhysicalMaterial({
+ vertexColors: true, roughness: 0.12, transparent: true, opacity: 0.74,
+ iridescence: 0.7, side: THREE.DoubleSide,
+ emissive: new THREE.Color(sp.glow), emissiveIntensity: 0.0
+ });
+ jellyBell = new THREE.Mesh(jGeo, jMat);
+ fishRoot.add(jellyBell);
+
+ const coreGeo = new THREE.TorusGeometry(0.045, 0.012, 8, 18);
+ coreGeo.rotateX(Math.PI / 2);
+ const core = new THREE.Mesh(coreGeo, finMat);
+ core.position.y = 0.045;
+ fishRoot.add(core);
+
+ for (let t = 0; t < 8; t++) {
+ const ang = (t / 8) * Math.PI * 2;
+ const rad = t % 2 === 0 ? 0.03 : 0.085;
+ const len = t % 2 === 0 ? 0.24 : 0.32;
+ const tentGeo = new THREE.PlaneGeometry(0.014, len, 1, 8);
+ tentGeo.translate(0, -len * 0.5, 0);
+ const tent = new THREE.Mesh(tentGeo, finMat);
+ tent.position.set(Math.cos(ang) * rad, 0.01, Math.sin(ang) * rad);
+ tent.rotation.y = ang;
+ tent.userData.restPos = new Float32Array(tentGeo.attributes.position.array);
+ tent.userData.len = len;
+ fishRoot.add(tent);
+ jellyTentacles.push(tent);
+ }
+
+ } else if (sp.archetype === 'lionfish') {
+ // --- ANATOMICALLY AUTHENTIC VOLITAN LIONFISH (斑馬簑鮋) ---
+ const torsoGeo = baseFishTorsoGeo.clone();
+ torsoGeo.scale(sp.bodyScale[0] * 0.65, sp.bodyScale[1], sp.bodyScale[2]);
+ const tPos = torsoGeo.attributes.position;
+ const tColors = new Float32Array(tPos.count * 3);
+ const cMaroon = new THREE.Color(0x7f1d1d);
+ const cRust = new THREE.Color(0xc2410c);
+ const cCream = new THREE.Color(0xfffbeb);
+ const cOut = new THREE.Color();
+
+ for (let i = 0; i < tPos.count; i++) {
+ const vx = tPos.getX(i);
+ const vy = tPos.getY(i);
+ if (vy > 0 && vx > -0.04 && vx < 0.08) {
+ tPos.setY(i, vy * 1.14);
+ }
+ const phase = vx * 72.0 - vy * 14.0;
+ const s1 = Math.sin(phase);
+ const s2 = Math.sin(phase * 2.0 + 0.6);
+ if (s1 > 0.1) {
+ cOut.copy(cMaroon).lerp(cRust, THREE.MathUtils.clamp((vy + 0.05) / 0.14, 0, 1));
+ } else if (s2 > 0.45) {
+ cOut.copy(cMaroon);
+ } else {
+ cOut.copy(cCream);
+ }
+ tColors[i * 3] = cOut.r;
+ tColors[i * 3 + 1] = cOut.g;
+ tColors[i * 3 + 2] = cOut.b;
+ }
+ torsoGeo.setAttribute('color', new THREE.BufferAttribute(tColors, 3));
+ torsoGeo.computeVertexNormals();
+ fishRoot.add(new THREE.Mesh(torsoGeo, torsoMat));
+
+ const hornMat = new THREE.MeshStandardMaterial({
+ map: lionRayTex, transparent: true, alphaTest: 0.1, side: THREE.DoubleSide,
+ emissive: new THREE.Color(sp.glow), emissiveIntensity: 0.0
+ });
+ const eyeX = 0.115 * sp.bodyScale[0] * 0.65;
+ const eyeY = 0.032 * sp.bodyScale[1];
+ const eyeZ = 0.072 * sp.bodyScale[2];
+ addEyesToHead(fishRoot, eyeX, eyeY, eyeZ, scleraMat, 0xf59e0b, 0.023);
+
+ for (const side of [1, -1]) {
+ const browTent = new THREE.Mesh(createCurvedLionRayGeo(0.095, 0.016, 0.028), hornMat);
+ browTent.position.set(eyeX + 0.005, eyeY + 0.022, side * (eyeZ * 0.78));
+ browTent.rotation.z = -0.15;
+ browTent.rotation.x = side * 0.18;
+ fishRoot.add(browTent);
+
+ const jawTent = new THREE.Mesh(createCurvedLionRayGeo(0.068, 0.015, 0.018), hornMat);
+ jawTent.position.set(eyeX + 0.022, -0.025, side * (eyeZ * 0.65));
+ jawTent.rotation.z = Math.PI - 0.35;
+ fishRoot.add(jawTent);
+ }
+
+ // Broad Majestic Butterfly-Wing Pectoral Fins (12 long striped feathery plumes per wing)
+ const rayMat = new THREE.MeshPhysicalMaterial({
+ map: lionRayTex,
+ roughness: 0.28,
+ transparent: true,
+ opacity: 0.94,
+ side: THREE.DoubleSide,
+ emissive: new THREE.Color(sp.glow),
+ emissiveIntensity: 0.0
+ });
+
+ pecLPivot = new THREE.Group();
+ pecLPivot.position.set(0.044, -0.012, 0.08 * sp.bodyScale[2]);
+
+ pecRPivot = new THREE.Group();
+ pecRPivot.position.set(0.044, -0.012, -0.08 * sp.bodyScale[2]);
+
+ for (const side of [1, -1]) {
+ const wingGroup = side === 1 ? pecLPivot : pecRPivot;
+ const rayCount = 12;
+ for (let w = 0; w < rayCount; w++) {
+ const wf = w / (rayCount - 1);
+ const rLen = 0.27 + Math.sin(wf * Math.PI) * 0.09;
+ const rayGeo = createCurvedLionRayGeo(rLen, 0.026, 0.055);
+ const ray = new THREE.Mesh(rayGeo, rayMat);
+ ray.rotation.x = side * THREE.MathUtils.lerp(0.88, 1.42, Math.sin(wf * Math.PI * 0.85 + 0.2));
+ ray.rotation.z = THREE.MathUtils.lerp(-0.18, 1.48, wf);
+ ray.rotation.y = side * THREE.MathUtils.lerp(0.38, -0.48, wf);
+ wingGroup.add(ray);
+ lionSpines.push({ mesh: ray, baseZ: ray.rotation.z, phase: w * 0.45 + side });
+ }
+ }
+ fishRoot.add(pecLPivot, pecRPivot);
+
+ // 13 Tall Curved Dorsal Venomous Plumes
+ for (let s = 0; s < 13; s++) {
+ const frac = s / 12;
+ const sLen = 0.22 + Math.sin(frac * Math.PI * 0.88 + 0.15) * 0.09;
+ const spineGeo = createCurvedLionRayGeo(sLen, 0.02, 0.05);
+ const spine = new THREE.Mesh(spineGeo, rayMat);
+ const sx = THREE.MathUtils.lerp(0.075, -0.095, frac);
+ const sy = 0.072 * sp.bodyScale[1] * Math.sin(frac * Math.PI * 0.8 + 0.25);
+ spine.position.set(sx, sy, 0);
+ spine.rotation.z = THREE.MathUtils.lerp(-0.22, 1.05, frac);
+ spine.rotation.x = (s % 2 === 0 ? 1 : -1) * 0.13;
+ fishRoot.add(spine);
+ lionSpines.push({ mesh: spine, baseZ: spine.rotation.z, phase: s * 0.55 });
+ }
+
+ // Ventral & Anal Banded Spines
+ for (let v = 0; v < 6; v++) {
+ const vf = v / 5;
+ const vSpine = new THREE.Mesh(createCurvedLionRayGeo(0.15, 0.017, 0.03), rayMat);
+ vSpine.position.set(THREE.MathUtils.lerp(0.02, -0.09, vf), -0.068 * sp.bodyScale[1], 0);
+ vSpine.rotation.z = Math.PI - THREE.MathUtils.lerp(0.22, 0.88, vf);
+ fishRoot.add(vSpine);
+ }
+
+ tailPivot = new THREE.Group();
+ tailPivot.position.set(-0.155 * sp.bodyScale[0] * 0.65, 0, 0);
+ const lionTailMat = new THREE.MeshPhysicalMaterial({
+ color: 0xfef2f2, roughness: 0.25, transparent: true, opacity: 0.45,
+ side: THREE.DoubleSide, emissive: new THREE.Color(sp.glow), emissiveIntensity: 0.0
+ });
+ const lionTail = new THREE.Mesh(fanTailGeo, lionTailMat);
+ tailPivot.add(lionTail);
+ fishRoot.add(tailPivot);
+
+ } else {
+ // --- OTHER TORSO-BASED FISH ---
+ const torsoGeo = baseFishTorsoGeo.clone();
+ torsoGeo.scale(sp.bodyScale[0] * 0.65, sp.bodyScale[1], sp.bodyScale[2]);
+ const tPos = torsoGeo.attributes.position;
+ const tColors = new Float32Array(tPos.count * 3);
+ const cTop = new THREE.Color(sp.body);
+ const cBelly = new THREE.Color(sp.belly);
+ const cStripe = new THREE.Color(sp.stripe);
+ const cDarkTrim = new THREE.Color(0x0f172a);
+ const cOut = new THREE.Color();
+
+ for (let i = 0; i < tPos.count; i++) {
+ const vx = tPos.getX(i);
+ const vy = tPos.getY(i);
+ const vMix = THREE.MathUtils.clamp((vy + 0.08) / 0.16, 0, 1);
+ cOut.copy(cBelly).lerp(cTop, vMix);
+
+ if (sp.archetype === 'puffer') {
+ const spotWave = Math.sin(vx * 95.0) * Math.cos(vy * 95.0);
+ if (spotWave > 0.52) {
+ cOut.copy(cStripe);
+ }
+ } else if (sp.archetype === 'clownfish') {
+ const d1 = Math.abs(vx - 0.005);
+ const d2 = Math.abs(vx - 0.085);
+ const d3 = Math.abs(vx + 0.095);
+ if (d1 < 0.016 || d2 < 0.012 || d3 < 0.01) {
+ cOut.copy(cStripe);
+ } else if (d1 < 0.022 || d2 < 0.017 || d3 < 0.015) {
+ cOut.copy(cDarkTrim);
+ }
+ } else if (sp.archetype === 'tang') {
+ if (vy > 0.005 && vx > -0.06 && vx < 0.12 && (vy + vx * 0.25 > 0.02)) {
+ cOut.lerp(cStripe, 0.85);
+ }
+ } else if (sp.archetype === 'neon') {
+ if (Math.abs(vy - 0.005) < 0.016) {
+ cOut.setHex(0x38bdf8);
+ } else if (vx < 0.01 && vy < 0.005) {
+ cOut.copy(cStripe);
+ }
+ } else {
+ if ((vx > -0.015 && vx < 0.025) || (vx > 0.075 && vx < 0.095)) {
+ cOut.lerp(cStripe, 0.88);
+ }
+ }
+ tColors[i * 3] = cOut.r;
+ tColors[i * 3 + 1] = cOut.g;
+ tColors[i * 3 + 2] = cOut.b;
+ }
+ torsoGeo.setAttribute('color', new THREE.BufferAttribute(tColors, 3));
+ torsoGeo.computeVertexNormals();
+
+ const torso = new THREE.Mesh(torsoGeo, torsoMat);
+ fishRoot.add(torso);
+
+ const eyeX = 0.115 * sp.bodyScale[0] * 0.65;
+ const eyeY = 0.024 * sp.bodyScale[1];
+ const eyeZ = 0.072 * sp.bodyScale[2];
+ const irisHue = sp.archetype === 'clownfish' ? 0xf59e0b : (sp.archetype === 'tang' ? 0xef4444 : 0x38bdf8);
+ addEyesToHead(fishRoot, eyeX, eyeY, eyeZ, scleraMat, irisHue, sp.archetype === 'puffer' ? 0.025 : 0.021);
+
+ tailPivot = new THREE.Group();
+ tailPivot.position.set(-0.155 * sp.bodyScale[0] * 0.65, 0, 0);
+ const tailMesh = new THREE.Mesh(caudalFinGeo, finMat);
+ const fan = sp.tailFan || 1.1;
+ tailMesh.scale.set(fan, fan, 1);
+ tailPivot.add(tailMesh);
+ fishRoot.add(tailPivot);
+
+ pecLPivot = new THREE.Group();
+ pecLPivot.position.set(0.035, -0.015, 0.088 * sp.bodyScale[2]);
+ const pecL = new THREE.Mesh(pecFinGeo, finMat);
+ pecL.rotation.y = -0.45;
+ pecLPivot.add(pecL);
+
+ pecRPivot = new THREE.Group();
+ pecRPivot.position.set(0.035, -0.015, -0.088 * sp.bodyScale[2]);
+ const pecR = new THREE.Mesh(pecFinGeo, finMat);
+ pecR.rotation.y = 0.45;
+ pecRPivot.add(pecR);
+ fishRoot.add(pecLPivot, pecRPivot);
+
+ if (sp.archetype === 'angelfish') {
+ const topSail = new THREE.Mesh(angelSailTopGeo, finMat);
+ topSail.position.set(0.0, 0.068 * sp.bodyScale[1], 0);
+ const botSail = new THREE.Mesh(angelSailBotGeo, finMat);
+ botSail.position.set(0.0, -0.068 * sp.bodyScale[1], 0);
+ fishRoot.add(topSail, botSail);
+ } else {
+ const dorsal = new THREE.Mesh(dorsalFinGeo, finMat);
+ dorsal.position.set(0.01, 0.072 * sp.bodyScale[1], 0);
+ const ventral = new THREE.Mesh(dorsalFinGeo, finMat);
+ ventral.scale.set(0.75, -0.7, 1);
+ ventral.position.set(-0.02, -0.068 * sp.bodyScale[1], 0);
+ fishRoot.add(dorsal, ventral);
+ }
+ }
+
+ const auraMat = new THREE.SpriteMaterial({
+ map: glowTexture,
+ color: new THREE.Color(sp.glow),
+ transparent: true,
+ opacity: 0.0,
+ blending: THREE.AdditiveBlending,
+ depthWrite: false
+ });
+ const auraSprite = new THREE.Sprite(auraMat);
+ auraSprite.scale.set(0.68, 0.44, 1);
+ fishRoot.add(auraSprite);
+
+ const scale = sp.baseScale * (0.9 + Math.random() * 0.22);
+ fishRoot.scale.setScalar(scale);
+
+ const pos = randomPointInWater();
+ fishRoot.position.copy(pos);
+ tankGroup.add(fishRoot);
+
+ const fishData = {
+ species: sp,
+ root: fishRoot,
+ torsoMat,
+ finMat,
+ scleraMat,
+ auraSprite,
+ auraMat,
+ tailPivot,
+ pecLPivot,
+ pecRPivot,
+ lionSpines,
+ jellyBell,
+ jellyTentacles,
+ velocity: new THREE.Vector3((Math.random() - 0.5) * 0.55, (Math.random() - 0.5) * 0.15, (Math.random() - 0.5) * 0.55),
+ target: randomPointInWater(),
+ speed: sp.speed * (0.88 + Math.random() * 0.25),
+ swimPhase: Math.random() * Math.PI * 2,
+ glowPhase: Math.random() * Math.PI * 2,
+ attractPoint: null,
+ attractTimer: 0
+ };
+ fishes.push(fishData);
+ statusBadge.textContent = `魚群：${fishes.length} 隻`;
+ }
+
+ function randomPointInWater() {
+ for (let tries = 0; tries < 25; tries++) {
+ const angle = Math.random() * Math.PI * 2;
+ const rad = 0.15 + Math.random() * (FISH_ZONE_MAX_R - 0.15);
+ const x = Math.cos(angle) * rad;
+ const z = Math.sin(angle) * rad;
+ const y = FISH_ZONE_MIN_Y + Math.random() * (FISH_ZONE_MAX_Y - FISH_ZONE_MIN_Y);
+ const p = new THREE.Vector3(x, y, z);
+ if (p.length() <= FISH_ZONE_MAX_R) {
+ return p;
+ }
+ }
+ return new THREE.Vector3(0, 0, 0);
+ }
+
+ const INITIAL_ROSTER = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1];
+ for (const idx of INITIAL_ROSTER) {
+ createFish(idx);
+ }
+
+ // 7. Food Pellets
+ const pellets = [];
+ const pelletGeo = new THREE.SphereGeometry(0.03, 8, 8);
+ const pelletMat = new THREE.MeshStandardMaterial({
+ color: 0xd97706,
+ roughness: 0.6,
+ emissive: 0xfbbf24,
+ emissiveIntensity: 0.0
+ });
+
+ function dropFoodAt(x, z) {
+ const clampedR = Math.min(Math.hypot(x, z), FISH_ZONE_MAX_R * 0.85);
+ const ang = Math.atan2(z, x);
+ const sx = Math.cos(ang) * clampedR;
+ const sz = Math.sin(ang) * clampedR;
+
+ spawnRipple(sx, sz);
+ for (let i = 0; i < 6; i++) {
+ const m = new THREE.Mesh(pelletGeo, pelletMat);
+ m.position.set(
+ sx + (Math.random() - 0.5) * 0.28,
+ WATER_Y - 0.05,
+ sz + (Math.random() - 0.5) * 0.28
+ );
+ tankGroup.add(m);
+ pellets.push({ mesh: m, sinkSpeed: 0.2 + Math.random() * 0.1 });
+ }
+ }
+
+ // 8. Touch / Drag Orbit + Tap Interaction
+ let isDragging = false;
+ let prevPointer = { x: 0, y: 0 };
+ let downPos = { x: 0, y: 0 };
+ let manualYaw = 0;
+ let manualPitch = 0;
+
+ canvas.addEventListener('pointerdown', (e) => {
+ isDragging = true;
+ prevPointer = { x: e.clientX, y: e.clientY };
+ downPos = { x: e.clientX, y: e.clientY };
+ });
+
+ canvas.addEventListener('pointermove', (e) => {
+ if (!isDragging) return;
+ const dx = e.clientX - prevPointer.x;
+ const dy = e.clientY - prevPointer.y;
+ prevPointer = { x: e.clientX, y: e.clientY };
+
+ manualYaw -= dx * 0.0055;
+ manualPitch = THREE.MathUtils.clamp(manualPitch - dy * 0.0045, -0.95, 0.95);
+ });
+
+ canvas.addEventListener('pointerup', (e) => {
+ isDragging = false;
+ const dist = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
+ if (dist > 10) return;
+
+ const toViewer = camera.position.clone().setY(0).normalize();
+ const focusCenter = toViewer.multiplyScalar(0.85);
+
+ if (e.clientY < window.innerHeight * 0.45) {
+ dropFoodAt(focusCenter.x, focusCenter.z);
+ } else {
+ const targetPt = focusCenter.clone();
+ targetPt.y = THREE.MathUtils.clamp((0.5 - e.clientY / window.innerHeight) * 2.2, FISH_ZONE_MIN_Y + 0.2, FISH_ZONE_MAX_Y - 0.2);
+ fishes.forEach((f) => {
+ f.attractPoint = targetPt.clone().add(
+ new THREE.Vector3((Math.random() - 0.5) * 0.55, (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.55)
+ );
+ f.attractTimer = 4.0;
+ });
+ }
+ });
+
+ // 9. Camera Background Setup
+ let cameraActive = false;
+ let currentStream = null;
+
+ async function enableCamera() {
+ try {
+ if (currentStream) {
+ currentStream.getTracks().forEach((t) => t.stop());
+ }
+ const stream = await navigator.mediaDevices.getUserMedia({
+ video: { facingMode: { ideal: 'environment' } },
+ audio: false
+ });
+ currentStream = stream;
+ videoEl.srcObject = stream;
+ await videoEl.play();
+ videoEl.style.display = 'block';
+ fallbackBg.style.display = 'none';
+ cameraActive = true;
+ btnCamera.classList.add('active');
+ btnCamera.textContent = '📷 AR 相機中';
+ updateModeUI();
+ } catch (err) {
+ disableCamera();
+ }
+ }
+
+ function disableCamera() {
+ if (currentStream) {
+ currentStream.getTracks().forEach((t) => t.stop());
+ currentStream = null;
+ }
+ videoEl.style.display = 'none';
+ fallbackBg.style.display = 'block';
+ cameraActive = false;
+ btnCamera.classList.remove('active');
+ btnCamera.textContent = '🌌 散景背景';
+ updateModeUI();
+ }
+
+ btnCamera.addEventListener('click', () => {
+ if (cameraActive) disableCamera();
+ else enableCamera();
+ });
+
+ enableCamera();
+
+ // 10. Full 3D Device Orientation
+ let gyroEnabled = false;
+ let hasGyroData = false;
+ let baseAlpha = null;
+ const deviceEuler = new THREE.Euler();
+ const deviceQuat = new THREE.Quaternion();
+ const screenTransform = new THREE.Quaternion();
+ const worldFix = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
+
+ function handleOrientation(event) {
+ if (!gyroEnabled || event.alpha === null || event.beta === null || event.gamma === null) return;
+ hasGyroData = true;
+ btnGyro.textContent = '🧭 體感追蹤中';
+
+ if (baseAlpha === null) {
+ baseAlpha = event.alpha;
+ }
+
+ const alpha = THREE.MathUtils.degToRad(event.alpha - baseAlpha);
+ const beta = THREE.MathUtils.degToRad(event.beta);
+ const gamma = THREE.MathUtils.degToRad(event.gamma);
+
+ const orientAngle = (window.screen && window.screen.orientation)
+ ? THREE.MathUtils.degToRad(window.screen.orientation.angle || 0)
+ : THREE.MathUtils.degToRad(window.orientation || 0);
+
+ deviceEuler.set(beta, alpha, -gamma, 'YXZ');
+ deviceQuat.setFromEuler(deviceEuler);
+ deviceQuat.multiply(worldFix);
+ screenTransform.setFromAxisAngle(new THREE.Vector3(0, 0, 1), -orientAngle);
+ deviceQuat.multiply(screenTransform);
+ }
+
+ async function requestGyro() {
+ if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+ try {
+ const perm = await DeviceOrientationEvent.requestPermission();
+ if (perm !== 'granted') {
+ hintText.textContent = '未授權體感權限，可改用手指滑動環視魚缸';
+ return false;
+ }
+ } catch (e) {
+ hintText.textContent = '體感授權失敗（需使用 HTTPS 網址開啟）';
+ return false;
+ }
+ }
+ gyroEnabled = true;
+ baseAlpha = null;
+ hasGyroData = false;
+ btnGyro.classList.add('active');
+ window.addEventListener('deviceorientation', handleOrientation, true);
+ window.addEventListener('deviceorientationabsolute', handleOrientation, true);
+
+ setTimeout(() => {
+ if (gyroEnabled && !hasGyroData) {
+ hintText.textContent = '偵測不到陀螺儀訊號（請確認使用 HTTPS 開啟或直接滑動螢幕）';
+ }
+ }, 1500);
+ return true;
+ }
+
+ btnGyro.addEventListener('click', async () => {
+ if (gyroEnabled) {
+ gyroEnabled = false;
+ hasGyroData = false;
+ baseAlpha = null;
+ btnGyro.classList.remove('active');
+ btnGyro.textContent = '🧭 體感視角';
+ window.removeEventListener('deviceorientation', handleOrientation, true);
+ window.removeEventListener('deviceorientationabsolute', handleOrientation, true);
+ } else {
+ await requestGyro();
+ }
+ });
+
+ if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission !== 'function') {
+ requestGyro();
+ }
+
+ // Bottom Action Buttons
+ btnFeed.addEventListener('click', () => {
+ const toViewer = camera.position.clone().setY(0).normalize();
+ const pos = toViewer.multiplyScalar(0.75);
+ dropFoodAt(pos.x, pos.z);
+ });
+
+ let nextSpeciesCursor = 0;
+ btnAddFish.addEventListener('click', () => {
+ if (fishes.length >= 32) return;
+ const spIdx = nextSpeciesCursor % MARINE_SPECIES.length;
+ nextSpeciesCursor++;
+ createFish(spIdx);
+ const addedName = MARINE_SPECIES[spIdx].name;
+ hintText.textContent = `已加入「${addedName}」！目前共有 ${fishes.length} 隻海洋生物`;
+ });
+
+ function handleViewportResize() {
+ const w = window.innerWidth;
+ const h = window.innerHeight;
+ camera.aspect = w / h;
+ camera.updateProjectionMatrix();
+ renderer.setSize(w, h);
+ }
+ window.addEventListener('resize', handleViewportResize);
+ window.addEventListener('orientationchange', () => setTimeout(handleViewportResize, 120));
+
+ // Animation Loop
+ const clock = new THREE.Clock();
+ const manualEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+ const manualQuat = new THREE.Quaternion();
+ const orbitQuat = new THREE.Quaternion();
+ const uprightQuat = new THREE.Quaternion();
+ const swimLookMat = new THREE.Matrix4();
+ const forwardVec = new THREE.Vector3();
+ const lookTargetVec = new THREE.Vector3();
+ const WORLD_UP = new THREE.Vector3(0, 1, 0);
+ // Aligns fish local +X (snout) with lookAt's +Z axis while keeping local +Y (dorsal) strictly upright
+ const fishAxisFix = new THREE.Quaternion().setFromAxisAngle(WORLD_UP, -Math.PI / 2);
+
+ function animate() {
+ requestAnimationFrame(animate);
+ const dt = Math.min(clock.getDelta(), 0.05);
+ const elapsed = clock.elapsedTime;
+
+ sampleCameraBrightness(elapsed);
+ if (modeOverride === 'auto' && cameraActive && Math.floor(elapsed * 2) !== Math.floor((elapsed - dt) * 2)) {
+ updateModeUI();
+ }
+
+ const targetNight = isNight ? 1.0 : 0.0;
+ nightFactor += (targetNight - nightFactor) * 0.06;
+
+ hemiLight.intensity = THREE.MathUtils.lerp(1.65, 0.28, nightFactor);
+ keyLight.intensity = THREE.MathUtils.lerp(2.35, 0.22, nightFactor);
+ rimLight.intensity = THREE.MathUtils.lerp(1.4, 0.35, nightFactor);
+
+ innerGlassMat.color.copy(dayGlassColor).lerp(nightGlassColor, nightFactor);
+ innerGlassMat.opacity = THREE.MathUtils.lerp(0.08, 0.32, nightFactor);
+ waterMat.color.copy(dayWaterColor).lerp(nightWaterColor, nightFactor);
+ moteMat.opacity = THREE.MathUtils.lerp(0.45, 0.85, nightFactor);
+ pelletMat.emissiveIntensity = nightFactor * 1.1;
+
+ for (const item of nightGlowProps) {
+ item.mat.emissiveIntensity = nightFactor * item.strength;
+ }
+
+ const isPortrait = window.innerHeight >= window.innerWidth;
+ const targetRadius = isPortrait ? PORTRAIT_CAMERA_RADIUS : LANDSCAPE_CAMERA_RADIUS;
+ currentCameraRadius += (targetRadius - currentCameraRadius) * 0.1;
+
+ manualEuler.set(manualPitch, manualYaw, 0, 'YXZ');
+ manualQuat.setFromEuler(manualEuler);
+
+ if (gyroEnabled && hasGyroData) {
+ orbitQuat.copy(manualQuat).multiply(deviceQuat);
+ } else {
+ orbitQuat.copy(manualQuat);
+ }
+
+ const targetCamPos = new THREE.Vector3(0, 0, currentCameraRadius).applyQuaternion(orbitQuat);
+ targetCamPos.y = THREE.MathUtils.clamp(targetCamPos.y + 0.1, -1.6, 2.2);
+ camera.position.lerp(targetCamPos, 0.16);
+ camera.lookAt(0, 0, 0);
+
+ waterSurface.position.y = WATER_Y + Math.sin(elapsed * 2.1) * 0.02;
+
+ for (let i = ripples.length - 1; i >= 0; i--) {
+ const r = ripples[i];
+ r.age += dt;
+ const s = 1 + r.age * 7.5;
+ r.mesh.scale.set(s, 1, s);
+ r.mesh.material.opacity = Math.max(0, 0.85 * (1 - r.age / 1.3));
+ if (r.age >= 1.3) {
+ tankGroup.remove(r.mesh);
+ ripples.splice(i, 1);
+ }
+ }
+
+ for (const sw of seaweeds) {
+ if (sw.mesh) {
+ const pos = sw.mesh.geometry.attributes.position;
+ const rest = sw.mesh.userData.restPos;
+ const h = sw.mesh.userData.height;
+ for (let i = 0; i < pos.count; i++) {
+ const idx = i * 3;
+ const ry = rest[idx + 1];
+ const t = ry / h;
+ const bend = t * t;
+ const waveX = Math.sin(elapsed * sw.freq - t * 3.8 + sw.phase) * sw.amp * bend;
+ const waveZ = Math.cos(elapsed * (sw.freq * 0.82) - t * 3.2 + sw.phase) * (sw.amp * 0.7) * bend;
+ pos.array[idx] = rest[idx] + waveX;
+ pos.array[idx + 2] = rest[idx + 2] + waveZ;
+ }
+ pos.needsUpdate = true;
+ } else if (sw.group) {
+ sw.group.rotation.z = Math.sin(elapsed * sw.freq + sw.phase) * sw.amp;
+ sw.group.rotation.x = Math.cos(elapsed * (sw.freq * 0.85) + sw.phase) * (sw.amp * 0.65);
+ }
+ }
+
+ bubbleMat.uniforms.uNight.value = nightFactor;
+ for (const b of bubbles) {
+ b.mesh.position.y += b.speed * dt;
+ b.mesh.position.x += Math.sin(elapsed * 2.8 + b.wobble) * 0.0035;
+ b.mesh.position.z += Math.cos(elapsed * 2.4 + b.wobble) * 0.0025;
+ const sq = 1.0 + Math.sin(elapsed * 6.5 + b.wobble) * 0.085;
+ const st = 1.0 - Math.sin(elapsed * 6.5 + b.wobble) * 0.075;
+ b.mesh.scale.set(b.baseScale * sq, b.baseScale * st, b.baseScale * sq);
+ if (b.mesh.position.y >= WATER_Y - 0.05) {
+ resetBubble(b.mesh, false);
+ }
+ }
+
+ // Animate Crawling Shrimp, Sideways-Walking Crabs & Gliding Starfish
+ for (const cr of crawlers) {
+ cr.phase += dt * (cr.type === 'shrimp' ? 14.0 : (cr.type === 'crab' ? 12.0 : 2.5));
+
+ if (cr.type === 'crab' && cr.pauseTimer > 0) {
+ cr.pauseTimer -= dt;
+ for (const cl of cr.claws) {
+ cl.pivot.rotation.z = cl.side * (0.12 + Math.sin(elapsed * 3.2 + cr.phase) * 0.14);
+ }
+ continue;
+ }
+
+ const toGoal = cr.target.clone().sub(cr.root.position);
+ const dist = toGoal.length();
+ if (dist < 0.08) {
+ if (cr.type === 'shrimp') {
+ cr.target = pickShrimpWaypoint();
+ } else {
+ cr.target = pickSeabedPoint(1.5);
+ if (cr.type === 'crab') cr.pauseTimer = 0.8 + Math.random() * 2.2;
+ }
+ } else {
+ toGoal.normalize();
+ cr.root.position.addScaledVector(toGoal, cr.speed * dt);
+
+ if (cr.type === 'shrimp') {
+ const yaw = Math.atan2(-toGoal.z, toGoal.x);
+ const pitch = THREE.MathUtils.clamp(toGoal.y * 0.7, -0.45, 0.45);
+ uprightQuat.setFromEuler(new THREE.Euler(0, yaw, pitch, 'YXZ'));
+ cr.root.quaternion.slerp(uprightQuat, 0.12);
+
+ for (const lg of cr.legs) {
+ lg.mesh.rotation.z = Math.sin(cr.phase + lg.idx * 1.1) * 0.38;
+ }
+ for (let ai = 0; ai < cr.antennae.length; ai++) {
+ cr.antennae[ai].rotation.y = Math.sin(elapsed * 4.5 + ai + cr.phase * 0.2) * 0.14;
+ }
+ cr.tailPivot.rotation.z = Math.sin(cr.phase * 0.7) * 0.22;
+ } else if (cr.type === 'crab') {
+ const floorY = getFloorY(cr.root.position.x, cr.root.position.z) + 0.01;
+ cr.root.position.y += (floorY - cr.root.position.y) * 0.25;
+ const moveYaw = Math.atan2(-toGoal.z, toGoal.x);
+ uprightQuat.setFromEuler(new THREE.Euler(0, moveYaw, 0, 'YXZ'));
+ cr.root.quaternion.slerp(uprightQuat, 0.1);
+
+ for (const lg of cr.legs) {
+ lg.pivot.rotation.z = Math.sin(cr.phase + lg.idx * 1.3 + lg.side) * 0.26;
+ lg.pivot.rotation.y = Math.cos(cr.phase + lg.idx * 1.3) * 0.18;
+ }
+ for (const cl of cr.claws) {
+ cl.pivot.rotation.z = cl.side * (0.1 + Math.sin(elapsed * 4.0 + cr.phase * 0.3) * 0.16);
+ }
+ } else if (cr.type === 'starfish') {
+ const floorY = getFloorY(cr.root.position.x, cr.root.position.z) + 0.022;
+ cr.root.position.y += (floorY - cr.root.position.y) * 0.2;
+ cr.root.rotation.y += dt * 0.18;
+ cr.root.rotation.x = -cr.root.position.z * 0.12;
+ cr.root.rotation.z = cr.root.position.x * 0.12;
+ }
+ }
+ }
+
+ for (let i = pellets.length - 1; i >= 0; i--) {
+ const p = pellets[i];
+ p.mesh.position.y -= p.sinkSpeed * dt;
+ const rSq = p.mesh.position.x ** 2 + p.mesh.position.z ** 2;
+ const maxBottom = FLOOR_BASE_Y + rSq * 0.08 + 0.1;
+ if (p.mesh.position.y <= maxBottom) {
+ tankGroup.remove(p.mesh);
+ pellets.splice(i, 1);
+ }
+ }
+
+ for (const f of fishes) {
+ const arch = f.species.archetype;
+ let goal = f.target;
+ let currentSpeed = f.speed;
+
+ const pulse = 0.85 + 0.2 * Math.sin(elapsed * 2.6 + f.glowPhase);
+ f.torsoMat.emissiveIntensity = nightFactor * 1.15 * pulse;
+ f.finMat.emissiveIntensity = nightFactor * 1.45 * pulse;
+ f.scleraMat.emissiveIntensity = nightFactor * 0.35;
+ f.auraMat.opacity = nightFactor * 0.62 * pulse;
+ const auraPulseScale = 0.65 + 0.08 * Math.sin(elapsed * 2.6 + f.glowPhase);
+ f.auraSprite.scale.set(auraPulseScale, auraPulseScale * 0.65, 1);
+
+ if (pellets.length > 0 && arch !== 'jellyfish') {
+ let nearest = null;
+ let bestDist = Infinity;
+ for (let i = 0; i < pellets.length; i++) {
+ const d = f.root.position.distanceTo(pellets[i].mesh.position);
+ if (d < bestDist) {
+ bestDist = d;
+ nearest = i;
+ }
+ }
+ if (nearest !== null) {
+ goal = pellets[nearest].mesh.position;
+ currentSpeed = f.speed * 1.65;
+ if (bestDist < 0.2) {
+ tankGroup.remove(pellets[nearest].mesh);
+ pellets.splice(nearest, 1);
+ }
+ }
+ } else if (f.attractTimer > 0 && f.attractPoint) {
+ f.attractTimer -= dt;
+ goal = f.attractPoint;
+ currentSpeed = f.speed * 1.35;
+ } else if (f.root.position.distanceTo(f.target) < 0.38) {
+ f.target = randomPointInWater();
+ }
+
+ const desired = goal.clone().sub(f.root.position);
+ if (desired.lengthSq() > 0.0001) {
+ desired.normalize().multiplyScalar(currentSpeed);
+ f.velocity.lerp(desired, 0.042);
+ }
+
+ if (arch === 'jellyfish') {
+ f.swimPhase += dt * 3.6;
+ const jet = 0.65 + 0.55 * Math.max(0, Math.sin(f.swimPhase));
+ f.root.position.addScaledVector(f.velocity, dt * jet);
+ f.root.position.y += Math.sin(f.swimPhase) * 0.0022;
+
+ if (f.jellyBell) {
+ f.jellyBell.material.emissiveIntensity = nightFactor * 1.35 * pulse;
+ const bellSquash = 1.0 + Math.sin(f.swimPhase) * 0.13;
+ const bellStretch = 1.0 - Math.sin(f.swimPhase) * 0.11;
+ f.jellyBell.scale.set(bellSquash, bellStretch, bellSquash);
+ }
+ for (let ti = 0; ti < f.jellyTentacles.length; ti++) {
+ const tent = f.jellyTentacles[ti];
+ const tPos = tent.geometry.attributes.position;
+ const tRest = tent.userData.restPos;
+ const tLen = tent.userData.len;
+ for (let vi = 0; vi < tPos.count; vi++) {
+ const idx = vi * 3;
+ const frac = Math.abs(tRest[idx + 1]) / tLen;
+ tPos.array[idx] = tRest[idx] + Math.sin(elapsed * 2.8 - frac * 4.5 + ti) * 0.025 * frac;
+ tPos.array[idx + 2] = tRest[idx + 2] + Math.cos(elapsed * 2.3 - frac * 4.0 + ti) * 0.025 * frac;
+ }
+ tPos.needsUpdate = true;
+ }
+ f.root.rotation.z = THREE.MathUtils.clamp(-f.velocity.x * 0.35, -0.28, 0.28);
+ f.root.rotation.x = THREE.MathUtils.clamp(f.velocity.z * 0.35, -0.28, 0.28);
+
+ } else if (arch === 'seahorse') {
+ f.root.position.addScaledVector(f.velocity, dt);
+ f.swimPhase += dt * 26.0;
+ f.root.position.y += Math.sin(elapsed * 2.5 + f.glowPhase) * 0.0014;
+
+ const horizSpeed = Math.hypot(f.velocity.x, f.velocity.z);
+ if (horizSpeed > 0.005) {
+ const yaw = Math.atan2(-f.velocity.z, f.velocity.x);
+ const pitchTilt = -0.18 + Math.sin(elapsed * 2.5 + f.glowPhase) * 0.06;
+ uprightQuat.setFromEuler(new THREE.Euler(0, yaw, pitchTilt, 'YXZ'));
+ f.root.quaternion.slerp(uprightQuat, 0.1);
+ }
+ if (f.tailPivot) f.tailPivot.rotation.y = Math.sin(f.swimPhase) * 0.48;
+ if (f.pecLPivot) f.pecLPivot.rotation.y = Math.sin(f.swimPhase * 0.9) * 0.4;
+ if (f.pecRPivot) f.pecRPivot.rotation.y = -Math.sin(f.swimPhase * 0.9) * 0.4;
+
+ } else {
+ // Upright-locked swimming orientation (fixes upside-down belly-up flips on U-turns!)
+ f.root.position.addScaledVector(f.velocity, dt);
+
+ const horizLen = Math.hypot(f.velocity.x, f.velocity.z);
+ if (horizLen > 0.004) {
+ forwardVec.copy(f.velocity);
+ // Limit vertical pitch angle so fish never pitch past +-32° or roll upside down
+ const maxPitchTan = 0.62;
+ forwardVec.y = THREE.MathUtils.clamp(forwardVec.y, -horizLen * maxPitchTan, horizLen * maxPitchTan);
+ forwardVec.normalize();
+
+ lookTargetVec.copy(f.root.position).add(forwardVec);
+ swimLookMat.lookAt(lookTargetVec, f.root.position, WORLD_UP);
+ uprightQuat.setFromRotationMatrix(swimLookMat).multiply(fishAxisFix);
+ f.root.quaternion.slerp(uprightQuat, 0.14);
+ }
+
+ const beatMult = arch === 'puffer' ? 14 : (arch === 'lionfish' ? 6.5 : 9);
+ f.swimPhase += dt * (beatMult + f.velocity.length() * 11);
+ if (f.tailPivot) f.tailPivot.rotation.y = Math.sin(f.swimPhase) * (arch === 'puffer' ? 0.52 : 0.42);
+ if (f.pecLPivot) f.pecLPivot.rotation.y = Math.sin(f.swimPhase * 0.85) * (arch === 'lionfish' ? 0.22 : 0.35);
+ if (f.pecRPivot) f.pecRPivot.rotation.y = -Math.sin(f.swimPhase * 0.85) * (arch === 'lionfish' ? 0.22 : 0.35);
+
+ if (f.lionSpines.length > 0) {
+ for (const spObj of f.lionSpines) {
+ spObj.mesh.rotation.z = spObj.baseZ + Math.sin(elapsed * 2.2 + spObj.phase) * 0.075;
+ }
+ }
+ }
+
+ if (f.root.position.length() > FISH_ZONE_MAX_R) {
+ f.root.position.normalize().multiplyScalar(FISH_ZONE_MAX_R);
+ f.target = randomPointInWater();
+ }
+ if (f.root.position.y > FISH_ZONE_MAX_Y) {
+ f.root.position.y = FISH_ZONE_MAX_Y;
+ f.velocity.y = -Math.abs(f.velocity.y) * 0.5;
+ } else if (f.root.position.y < FISH_ZONE_MIN_Y) {
+ f.root.position.y = FISH_ZONE_MIN_Y;
+ f.velocity.y = Math.abs(f.velocity.y) * 0.5;
+ }
+
+ const distToCam = f.root.position.distanceTo(camera.position);
+ if (distToCam < MIN_CAMERA_CLEARANCE) {
+ const pushAway = f.root.position.clone().sub(camera.position).normalize();
+ f.root.position.copy(camera.position).addScaledVector(pushAway, MIN_CAMERA_CLEARANCE);
+ f.velocity.addScaledVector(pushAway, 0.35);
+ f.target = randomPointInWater();
+ }
+ }
+
+ renderer.render(scene, camera);
+ }
+
+ const dayGlassColor = new THREE.Color(0x9ce8ff);
+ const nightGlassColor = new THREE.Color(0x0b1d3a);
+ const dayWaterColor = new THREE.Color(0x7be0ff);
+ const nightWaterColor = new THREE.Color(0x164e63);
+
+ animate();
+ </script>
 </body>
 </html>
