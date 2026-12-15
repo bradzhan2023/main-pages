@@ -6,7 +6,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>AR 玻璃箱風箏草地</title>
+  <title>AR 球型風箏草地</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <style>
     * {
@@ -205,7 +205,7 @@
 
     <div style="display:flex;flex-direction:column;align-items:center;gap:10px;">
       <div class="hint-pill hud-collapsible" id="hint-text">
-        轉動手機或滑動螢幕環視圓形玻璃箱，點擊風箏可拉線做特技！
+        轉動手機或滑動螢幕從各角度環視草地，點擊風箏可拉線做特技！
       </div>
 
       <div class="bottom-controls hud-collapsible">
@@ -392,69 +392,26 @@
     scene.add(boxGroup);
 
     const BOX_RADIUS = 2.65;
-    const BOX_HEIGHT = 3.35;
+    const SPHERE_RADIUS = 2.85;
+    const SPHERE_CENTER_Y = 0.25;
     const MEADOW_Y = -0.95;
 
-    // 1. Circular Glass Terrarium Box (Cylinder wall + top rim + base ring)
-    const glassWallGeo = new THREE.CylinderGeometry(BOX_RADIUS, BOX_RADIUS, BOX_HEIGHT, 64, 1, true);
-    const glassWallMat = new THREE.MeshPhysicalMaterial({
-      color: 0xdff6ff,
-      transparent: true,
-      opacity: 0.13,
-      roughness: 0.08,
-      metalness: 0.05,
-      reflectivity: 0.9,
-      side: THREE.DoubleSide,
-      depthWrite: false
-    });
-    const glassWall = new THREE.Mesh(glassWallGeo, glassWallMat);
-    glassWall.position.y = MEADOW_Y + BOX_HEIGHT / 2 - 0.18;
-    boxGroup.add(glassWall);
-
-    // Subtle glass top lid (very clear so camera sees through)
-    const glassTopGeo = new THREE.CircleGeometry(BOX_RADIUS, 64);
-    glassTopGeo.rotateX(-Math.PI / 2);
-    const glassTopMat = new THREE.MeshPhysicalMaterial({
-      color: 0xe6f8ff,
-      transparent: true,
-      opacity: 0.07,
-      roughness: 0.05,
-      side: THREE.DoubleSide,
-      depthWrite: false
-    });
-    const glassTop = new THREE.Mesh(glassTopGeo, glassTopMat);
-    glassTop.position.y = MEADOW_Y + BOX_HEIGHT - 0.18;
-    boxGroup.add(glassTop);
-
-    // Glass rim rings (top & bottom) to define the circular glass box silhouette
-    const rimMat = new THREE.MeshStandardMaterial({
-      color: 0xe2f4ff,
-      transparent: true,
-      opacity: 0.42,
-      roughness: 0.18,
-      metalness: 0.3
-    });
-    const topRimGeo = new THREE.TorusGeometry(BOX_RADIUS, 0.026, 12, 72);
-    topRimGeo.rotateX(Math.PI / 2);
-    const topRim = new THREE.Mesh(topRimGeo, rimMat);
-    topRim.position.y = MEADOW_Y + BOX_HEIGHT - 0.18;
-    boxGroup.add(topRim);
-
-    const baseRimGeo = new THREE.TorusGeometry(BOX_RADIUS + 0.02, 0.045, 14, 72);
+    // 1. Invisible Spherical Glass Boundary (conceptual terrarium; only the circular platform is rendered)
+    const baseRimGeo = new THREE.TorusGeometry(BOX_RADIUS + 0.015, 0.045, 14, 72);
     baseRimGeo.rotateX(Math.PI / 2);
     const baseRimMat = new THREE.MeshStandardMaterial({
-      color: 0x8b6f4e,
+      color: 0x7c5c3e,
       roughness: 0.55,
-      metalness: 0.15
+      metalness: 0.12
     });
     const baseRim = new THREE.Mesh(baseRimGeo, baseRimMat);
     baseRim.position.y = MEADOW_Y - 0.18;
     boxGroup.add(baseRim);
 
-    // 2. Circular Grassy Meadow + Soil Cross-Section Base
-    const soilGeo = new THREE.CylinderGeometry(BOX_RADIUS * 0.985, BOX_RADIUS * 0.94, 0.28, 64);
+    // 2. Circular Grassy Meadow + Soil Cross-Section Base (Vibrant Lush Green)
+    const soilGeo = new THREE.CylinderGeometry(BOX_RADIUS * 0.985, BOX_RADIUS * 0.93, 0.28, 64);
     const soilMat = new THREE.MeshStandardMaterial({
-      color: 0x6b4c35,
+      color: 0x5c3e28,
       roughness: 0.92
     });
     const soilBase = new THREE.Mesh(soilGeo, soilMat);
@@ -463,7 +420,7 @@
     boxGroup.add(soilBase);
 
     // Grass disc with subtle vertex undulation
-    const grassGeo = new THREE.CylinderGeometry(BOX_RADIUS * 0.988, BOX_RADIUS * 0.988, 0.06, 64, 1);
+    const grassGeo = new THREE.CylinderGeometry(BOX_RADIUS * 0.992, BOX_RADIUS * 0.992, 0.065, 64, 1);
     const grassPos = grassGeo.attributes.position;
     for (let i = 0; i < grassPos.count; i++) {
       const vx = grassPos.getX(i);
@@ -478,8 +435,8 @@
     grassGeo.computeVertexNormals();
 
     const grassMat = new THREE.MeshStandardMaterial({
-      color: 0x56b847,
-      roughness: 0.85,
+      color: 0x35a82f,
+      roughness: 0.82,
       metalness: 0.02
     });
     const grassDisc = new THREE.Mesh(grassGeo, grassMat);
@@ -490,23 +447,24 @@
     function getGroundY(x, z) {
       const dist = Math.sqrt(x * x + z * z);
       const hill = Math.sin(x * 1.4) * Math.cos(z * 1.4) * 0.06 * Math.max(0, 1 - dist / (BOX_RADIUS * 1.1));
-      return MEADOW_Y + 0.04 + hill;
+      return MEADOW_Y + 0.042 + hill;
     }
 
-    // 3. Meadow Props: Grass Tufts, Wildflowers, Tree, Park Bench, Stones
-    const tuftGeo = new THREE.ConeGeometry(0.032, 0.12, 5);
-    tuftGeo.translate(0, 0.06, 0);
-    const tuftMat = new THREE.MeshStandardMaterial({ color: 0x45a036, roughness: 0.8 });
+    // 3. Meadow Props: Lush Dual-Tone Grass Tufts, Wildflowers, Tree, Park Bench, Stones
+    const tuftGeo = new THREE.ConeGeometry(0.03, 0.13, 5);
+    tuftGeo.translate(0, 0.065, 0);
+    const tuftMat1 = new THREE.MeshStandardMaterial({ color: 0x248f22, roughness: 0.78 });
+    const tuftMat2 = new THREE.MeshStandardMaterial({ color: 0x47c23e, roughness: 0.78 });
     const grassTufts = [];
-    for (let i = 0; i < 95; i++) {
-      const r = Math.sqrt(Math.random()) * (BOX_RADIUS - 0.22);
+    for (let i = 0; i < 145; i++) {
+      const r = Math.sqrt(Math.random()) * (BOX_RADIUS - 0.18);
       const a = Math.random() * Math.PI * 2;
       const gx = Math.cos(a) * r;
       const gz = Math.sin(a) * r;
-      const tuft = new THREE.Mesh(tuftGeo, tuftMat);
+      const tuft = new THREE.Mesh(tuftGeo, i % 2 === 0 ? tuftMat1 : tuftMat2);
       tuft.position.set(gx, getGroundY(gx, gz) - 0.01, gz);
       tuft.rotation.y = Math.random() * Math.PI;
-      tuft.scale.setScalar(0.7 + Math.random() * 0.7);
+      tuft.scale.setScalar(0.7 + Math.random() * 0.75);
       boxGroup.add(tuft);
       grassTufts.push({ mesh: tuft, phase: Math.random() * Math.PI * 2 });
     }
@@ -549,8 +507,8 @@
 
     const canopyGroup = new THREE.Group();
     canopyGroup.position.y = 0.68;
-    const leafMat1 = new THREE.MeshStandardMaterial({ color: 0x3fa34d, roughness: 0.8 });
-    const leafMat2 = new THREE.MeshStandardMaterial({ color: 0x52b758, roughness: 0.8 });
+    const leafMat1 = new THREE.MeshStandardMaterial({ color: 0x268c36, roughness: 0.78 });
+    const leafMat2 = new THREE.MeshStandardMaterial({ color: 0x39b048, roughness: 0.78 });
     const c1 = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), leafMat1);
     const c2 = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), leafMat2);
     c2.position.set(0.18, 0.12, 0.1);
@@ -656,72 +614,157 @@
     const kiteEntities = [];
     const clickableKiteMeshes = [];
 
-    function createKidMesh(shirtColor, skinTone, hasCap) {
+    function createKidMesh(shirtColor, skinTone, hairStyleIdx) {
       const kid = new THREE.Group();
 
-      const skinMat = new THREE.MeshStandardMaterial({ color: skinTone, roughness: 0.7 });
-      const shirtMat = new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.75 });
-      const pantsMat = new THREE.MeshStandardMaterial({ color: 0x2b4162, roughness: 0.8 });
-      const hairMat = new THREE.MeshStandardMaterial({ color: 0x2a1e17, roughness: 0.85 });
+      const skinMat = new THREE.MeshStandardMaterial({ color: skinTone, roughness: 0.68 });
+      const shirtMat = new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.72 });
+      const collarMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7 });
+      const pantsMat = new THREE.MeshStandardMaterial({ color: 0x263c5e, roughness: 0.78 });
+      const shoeMat = new THREE.MeshStandardMaterial({ color: 0xe63946, roughness: 0.6 });
+      const soleMat = new THREE.MeshStandardMaterial({ color: 0xf8f9fa, roughness: 0.7 });
+      const hairMat = new THREE.MeshStandardMaterial({ color: 0x2b1d14, roughness: 0.85 });
 
-      // Legs
-      const legGeo = new THREE.CylinderGeometry(0.028, 0.024, 0.14, 8);
-      const leftLeg = new THREE.Mesh(legGeo, pantsMat);
-      leftLeg.position.set(-0.04, 0.07, 0);
-      leftLeg.castShadow = true;
-      const rightLeg = new THREE.Mesh(legGeo, pantsMat);
-      rightLeg.position.set(0.04, 0.07, 0);
-      rightLeg.castShadow = true;
+      // Legs + Sneakers
+      const legGeo = new THREE.CylinderGeometry(0.027, 0.023, 0.13, 10);
+      const leftLeg = new THREE.Group();
+      leftLeg.position.set(-0.042, 0.135, 0);
+      const lLegMesh = new THREE.Mesh(legGeo, pantsMat);
+      lLegMesh.position.y = -0.065;
+      lLegMesh.castShadow = true;
+      const lShoe = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.028, 0.068), shoeMat);
+      lShoe.position.set(0, -0.12, 0.012);
+      const lSole = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.01, 0.07), soleMat);
+      lSole.position.set(0, -0.132, 0.012);
+      leftLeg.add(lLegMesh, lShoe, lSole);
+
+      const rightLeg = new THREE.Group();
+      rightLeg.position.set(0.042, 0.135, 0);
+      const rLegMesh = new THREE.Mesh(legGeo, pantsMat);
+      rLegMesh.position.y = -0.065;
+      rLegMesh.castShadow = true;
+      const rShoe = lShoe.clone();
+      const rSole = lSole.clone();
+      rightLeg.add(rLegMesh, rShoe, rSole);
       kid.add(leftLeg, rightLeg);
 
-      // Torso
-      const torsoGeo = new THREE.CylinderGeometry(0.065, 0.078, 0.19, 10);
-      const torso = new THREE.Mesh(torsoGeo, shirtMat);
-      torso.position.y = 0.22;
+      // Torso + Collar + Backpack
+      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.078, 0.185, 12), shirtMat);
+      torso.position.y = 0.225;
       torso.castShadow = true;
       kid.add(torso);
 
-      // Head
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.072, 14, 12), skinMat);
-      head.position.y = 0.375;
+      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.012, 8, 16), collarMat);
+      collar.rotation.x = Math.PI / 2;
+      collar.position.y = 0.312;
+      kid.add(collar);
+
+      const packMat = new THREE.MeshStandardMaterial({ color: 0xf4a261, roughness: 0.75 });
+      const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.12, 0.05), packMat);
+      backpack.position.set(0, 0.23, -0.072);
+      backpack.castShadow = true;
+      kid.add(backpack);
+
+      // Head + Expressive Face
+      const headGroup = new THREE.Group();
+      headGroup.position.y = 0.39;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.076, 16, 14), skinMat);
       head.castShadow = true;
-      kid.add(head);
+      headGroup.add(head);
 
-      // Hair or Cap
-      if (hasCap) {
-        const capMat = new THREE.MeshStandardMaterial({ color: 0xffd166, roughness: 0.65 });
-        const capDome = new THREE.Mesh(new THREE.SphereGeometry(0.076, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), capMat);
-        capDome.position.y = 0.382;
-        const visor = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.012, 10, 1, false, -0.7, 1.4), capMat);
-        visor.position.set(0, 0.39, 0.035);
-        kid.add(capDome, visor);
-      } else {
-        const hair = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.6), hairMat);
-        hair.position.y = 0.382;
-        hair.rotation.x = -0.2;
-        kid.add(hair);
+      // Eyes & Catchlights
+      const eyeMat = new THREE.MeshBasicMaterial({ color: 0x1a1a1a });
+      const catchMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      const cheekMat = new THREE.MeshBasicMaterial({ color: 0xff8fa3, transparent: true, opacity: 0.65 });
+      for (let s = -1; s <= 1; s += 2) {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.01, 8, 8), eyeMat);
+        eye.position.set(s * 0.026, 0.008, 0.068);
+        const catchlight = new THREE.Mesh(new THREE.SphereGeometry(0.0035, 6, 6), catchMat);
+        catchlight.position.set(s * 0.028, 0.011, 0.076);
+        const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.013, 8, 8), cheekMat);
+        cheek.scale.set(1.2, 0.7, 0.5);
+        cheek.position.set(s * 0.042, -0.012, 0.062);
+        headGroup.add(eye, catchlight, cheek);
       }
+      // Smile
+      const smile = new THREE.Mesh(
+        new THREE.TorusGeometry(0.015, 0.003, 6, 12, Math.PI),
+        new THREE.MeshBasicMaterial({ color: 0xb5445a })
+      );
+      smile.rotation.z = Math.PI;
+      smile.position.set(0, -0.015, 0.071);
+      headGroup.add(smile);
 
-      // Arms (right arm holds spool up)
-      const armGeo = new THREE.CylinderGeometry(0.02, 0.018, 0.14, 8);
+      // Varied Hairstyles / Hats
+      if (hairStyleIdx % 3 === 0) {
+        // Baseball Cap
+        const capMat = new THREE.MeshStandardMaterial({ color: 0xffca3a, roughness: 0.65 });
+        const capDome = new THREE.Mesh(new THREE.SphereGeometry(0.08, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), capMat);
+        capDome.position.y = 0.008;
+        const visor = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.082, 0.012, 12, 1, false, -0.75, 1.5), capMat);
+        visor.position.set(0, 0.015, 0.036);
+        const capBtn = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 8), shirtMat);
+        capBtn.position.y = 0.088;
+        headGroup.add(capDome, visor, capBtn);
+      } else if (hairStyleIdx % 3 === 1) {
+        // Twin Pigtails
+        const hairDome = new THREE.Mesh(new THREE.SphereGeometry(0.08, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat);
+        hairDome.position.y = 0.006;
+        hairDome.rotation.x = -0.25;
+        headGroup.add(hairDome);
+        const tieMat = new THREE.MeshStandardMaterial({ color: 0xff4d6d });
+        for (let s = -1; s <= 1; s += 2) {
+          const tie = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 8), tieMat);
+          tie.position.set(s * 0.078, 0.025, -0.02);
+          const tail = new THREE.Mesh(new THREE.ConeGeometry(0.024, 0.07, 8), hairMat);
+          tail.position.set(s * 0.095, -0.005, -0.025);
+          tail.rotation.z = s * 0.45;
+          headGroup.add(tie, tail);
+        }
+      } else {
+        // Sun Hat
+        const hatMat = new THREE.MeshStandardMaterial({ color: 0xf4e285, roughness: 0.75 });
+        const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.13, 0.012, 18), hatMat);
+        brim.position.y = 0.03;
+        const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.076, 0.055, 16), hatMat);
+        crown.position.y = 0.06;
+        const ribbon = new THREE.Mesh(new THREE.CylinderGeometry(0.077, 0.077, 0.016, 16), shirtMat);
+        ribbon.position.y = 0.04;
+        headGroup.add(brim, crown, ribbon);
+      }
+      kid.add(headGroup);
+
+      // Arms + Hands + Kite Spool
+      const armGeo = new THREE.CylinderGeometry(0.02, 0.017, 0.135, 8);
       const leftArm = new THREE.Mesh(armGeo, shirtMat);
-      leftArm.position.set(-0.085, 0.24, 0.02);
-      leftArm.rotation.z = 0.35;
+      leftArm.position.set(-0.086, 0.245, 0.02);
+      leftArm.rotation.z = 0.38;
+      const leftHand = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 8), skinMat);
+      leftHand.position.set(-0.115, 0.185, 0.02);
 
       const rightArmPivot = new THREE.Group();
-      rightArmPivot.position.set(0.08, 0.28, 0.02);
+      rightArmPivot.position.set(0.082, 0.285, 0.02);
       const rightArm = new THREE.Mesh(armGeo, shirtMat);
-      rightArm.position.set(0, 0.05, 0.04);
+      rightArm.position.set(0, 0.048, 0.04);
       rightArm.rotation.x = -0.75;
-      const spool = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.024, 0.024, 0.03, 10),
-        new THREE.MeshStandardMaterial({ color: 0xf4a261, roughness: 0.5 })
-      );
-      spool.position.set(0, 0.11, 0.09);
-      spool.rotation.z = Math.PI / 2;
-      rightArmPivot.add(rightArm, spool);
+      const rightHand = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 8), skinMat);
+      rightHand.position.set(0, 0.095, 0.082);
 
-      kid.add(leftArm, rightArmPivot);
+      const spool = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.026, 0.026, 0.034, 12),
+        new THREE.MeshStandardMaterial({ color: 0xf4a261, roughness: 0.45 })
+      );
+      spool.position.set(0, 0.115, 0.095);
+      spool.rotation.z = Math.PI / 2;
+      const threadWrap = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.02, 0.02, 0.024, 12),
+        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 })
+      );
+      threadWrap.position.copy(spool.position);
+      threadWrap.rotation.z = Math.PI / 2;
+      rightArmPivot.add(rightArm, rightHand, spool, threadWrap);
+
+      kid.add(leftArm, leftHand, rightArmPivot);
 
       return { group: kid, leftLeg, rightLeg, rightArmPivot, spool };
     }
@@ -729,170 +772,252 @@
     function createKiteMesh(typeInfo) {
       const kiteGroup = new THREE.Group();
       const tailSegments = [];
-      let glowMat = null;
 
       const matA = new THREE.MeshStandardMaterial({
         color: typeInfo.colorA,
         emissive: typeInfo.colorA,
         emissiveIntensity: 0.0,
-        roughness: 0.45,
+        roughness: 0.4,
         side: THREE.DoubleSide
       });
       const matB = new THREE.MeshStandardMaterial({
         color: typeInfo.colorB,
         emissive: typeInfo.colorB,
         emissiveIntensity: 0.0,
+        roughness: 0.4,
+        side: THREE.DoubleSide
+      });
+      const matWhite = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        emissive: 0xffffff,
+        emissiveIntensity: 0.0,
         roughness: 0.45,
         side: THREE.DoubleSide
       });
-      glowMat = [matA, matB];
+      const glowMat = [matA, matB, matWhite];
 
       if (typeInfo.id === 'diamond') {
-        const shape = new THREE.Shape();
-        shape.moveTo(0, 0.22);
-        shape.lineTo(0.16, 0.02);
-        shape.lineTo(0, -0.22);
-        shape.lineTo(-0.16, 0.02);
-        shape.closePath();
-        const geo = new THREE.ShapeGeometry(shape);
-        const body = new THREE.Mesh(geo, matA);
-        body.castShadow = true;
-        kiteGroup.add(body);
+        // 4-quadrant colorful diamond kite + frame + multi-bow tail
+        const q1 = new THREE.Shape();
+        q1.moveTo(0, 0.24); q1.lineTo(0.17, 0.03); q1.lineTo(0, 0.03); q1.closePath();
+        const q2 = new THREE.Shape();
+        q2.moveTo(0, 0.24); q2.lineTo(-0.17, 0.03); q2.lineTo(0, 0.03); q2.closePath();
+        const q3 = new THREE.Shape();
+        q3.moveTo(0, -0.24); q3.lineTo(0.17, 0.03); q3.lineTo(0, 0.03); q3.closePath();
+        const q4 = new THREE.Shape();
+        q4.moveTo(0, -0.24); q4.lineTo(-0.17, 0.03); q4.lineTo(0, 0.03); q4.closePath();
 
-        const sparMat = new THREE.MeshBasicMaterial({ color: 0x333333 });
-        const vSpar = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.43, 0.008), sparMat);
-        const hSpar = new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.01, 0.008), sparMat);
-        hSpar.position.y = 0.02;
+        const p1 = new THREE.Mesh(new THREE.ShapeGeometry(q1), matA);
+        const p2 = new THREE.Mesh(new THREE.ShapeGeometry(q2), matB);
+        const p3 = new THREE.Mesh(new THREE.ShapeGeometry(q3), matB);
+        const p4 = new THREE.Mesh(new THREE.ShapeGeometry(q4), matA);
+        p1.castShadow = p2.castShadow = p3.castShadow = p4.castShadow = true;
+        kiteGroup.add(p1, p2, p3, p4);
+
+        const sparMat = new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.7 });
+        const vSpar = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.47, 6), sparMat);
+        const hSpar = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.33, 6), sparMat);
+        hSpar.rotation.z = Math.PI / 2;
+        hSpar.position.y = 0.03;
         kiteGroup.add(vSpar, hSpar);
 
-        // Ribbon tail
-        for (let i = 0; i < 6; i++) {
-          const bow = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.022, 0.006), i % 2 === 0 ? matB : matA);
-          bow.position.set(0, -0.25 - i * 0.07, -0.02 - i * 0.02);
+        for (let i = 0; i < 7; i++) {
+          const bow = new THREE.Group();
+          const bL = new THREE.Mesh(new THREE.ConeGeometry(0.02, 0.04, 4), i % 2 === 0 ? matB : matA);
+          bL.rotation.z = Math.PI / 2;
+          bL.position.x = -0.018;
+          const bR = bL.clone();
+          bR.rotation.z = -Math.PI / 2;
+          bR.position.x = 0.018;
+          bow.add(bL, bR);
+          bow.position.set(0, -0.27 - i * 0.068, -0.015 - i * 0.018);
           kiteGroup.add(bow);
           tailSegments.push(bow);
         }
       } else if (typeInfo.id === 'delta') {
-        const shape = new THREE.Shape();
-        shape.moveTo(0, 0.16);
-        shape.lineTo(0.24, -0.12);
-        shape.lineTo(0, -0.06);
-        shape.lineTo(-0.24, -0.12);
-        shape.closePath();
-        const body = new THREE.Mesh(new THREE.ShapeGeometry(shape), matA);
+        // Layered sleek delta stunt kite with chevron stripe + twin streamers
+        const wingShape = new THREE.Shape();
+        wingShape.moveTo(0, 0.19);
+        wingShape.lineTo(0.27, -0.13);
+        wingShape.lineTo(0.08, -0.08);
+        wingShape.lineTo(0, -0.11);
+        wingShape.lineTo(-0.08, -0.08);
+        wingShape.lineTo(-0.27, -0.13);
+        wingShape.closePath();
+        const body = new THREE.Mesh(new THREE.ShapeGeometry(wingShape), matA);
         body.castShadow = true;
         kiteGroup.add(body);
 
-        const keel = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.18, 3), matB);
+        const stripeShape = new THREE.Shape();
+        stripeShape.moveTo(0, 0.13);
+        stripeShape.lineTo(0.16, -0.08);
+        stripeShape.lineTo(0.1, -0.09);
+        stripeShape.lineTo(0, 0.04);
+        stripeShape.lineTo(-0.1, -0.09);
+        stripeShape.lineTo(-0.16, -0.08);
+        stripeShape.closePath();
+        const stripe = new THREE.Mesh(new THREE.ShapeGeometry(stripeShape), matWhite);
+        stripe.position.z = 0.004;
+        kiteGroup.add(stripe);
+
+        const keel = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.2, 3), matB);
         keel.rotation.x = Math.PI / 2;
-        keel.position.set(0, 0.02, -0.04);
+        keel.position.set(0, 0.02, -0.045);
         kiteGroup.add(keel);
 
         for (let side = -1; side <= 1; side += 2) {
-          for (let i = 0; i < 4; i++) {
-            const streamer = new THREE.Mesh(new THREE.PlaneGeometry(0.025, 0.07), matB);
-            streamer.position.set(side * 0.2, -0.15 - i * 0.065, -i * 0.015);
+          for (let i = 0; i < 5; i++) {
+            const streamer = new THREE.Mesh(new THREE.PlaneGeometry(0.026, 0.068), i % 2 === 0 ? matB : matWhite);
+            streamer.position.set(side * 0.22, -0.16 - i * 0.062, -i * 0.015);
             kiteGroup.add(streamer);
             tailSegments.push(streamer);
           }
         }
       } else if (typeInfo.id === 'octopus') {
-        const head = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 12), matA);
-        head.scale.set(1, 1.2, 0.9);
+        // Detailed cute octopus with flared rim, blush & 8 tapered suction tentacles
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.115, 16, 14), matA);
+        head.scale.set(1.0, 1.18, 0.92);
         head.castShadow = true;
-        kiteGroup.add(head);
+        const skirt = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.022, 8, 18), matB);
+        skirt.rotation.x = Math.PI / 2;
+        skirt.position.y = -0.085;
+        kiteGroup.add(head, skirt);
 
         const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
         const pupilMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+        const blushMat = new THREE.MeshBasicMaterial({ color: 0xff8fa3 });
         for (let s = -1; s <= 1; s += 2) {
-          const eye = new THREE.Mesh(new THREE.SphereGeometry(0.024, 8, 8), eyeMat);
-          eye.position.set(s * 0.045, 0.02, 0.085);
-          const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.012, 6, 6), pupilMat);
-          pupil.position.set(s * 0.045, 0.02, 0.105);
-          kiteGroup.add(eye, pupil);
+          const eye = new THREE.Mesh(new THREE.SphereGeometry(0.026, 10, 10), eyeMat);
+          eye.position.set(s * 0.046, 0.02, 0.09);
+          const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.013, 8, 8), pupilMat);
+          pupil.position.set(s * 0.046, 0.02, 0.112);
+          const blush = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 8), blushMat);
+          blush.scale.set(1.3, 0.7, 0.5);
+          blush.position.set(s * 0.066, -0.01, 0.082);
+          kiteGroup.add(eye, pupil, blush);
         }
 
-        // 6 tentacles
-        for (let t = 0; t < 6; t++) {
-          const angle = (t / 6) * Math.PI * 2;
-          for (let seg = 0; seg < 4; seg++) {
+        for (let t = 0; t < 8; t++) {
+          const angle = (t / 8) * Math.PI * 2;
+          for (let seg = 0; seg < 5; seg++) {
             const tent = new THREE.Mesh(
-              new THREE.SphereGeometry(0.022 - seg * 0.003, 6, 6),
+              new THREE.SphereGeometry(0.023 - seg * 0.0032, 8, 8),
               t % 2 === 0 ? matA : matB
             );
             tent.position.set(
-              Math.cos(angle) * 0.06,
-              -0.12 - seg * 0.075,
-              Math.sin(angle) * 0.06
+              Math.cos(angle) * (0.072 + seg * 0.005),
+              -0.12 - seg * 0.068,
+              Math.sin(angle) * (0.072 + seg * 0.005)
             );
             kiteGroup.add(tent);
             tailSegments.push(tent);
           }
         }
       } else if (typeInfo.id === 'butterfly') {
+        // Detailed butterfly with forewings, hindwings, wing spots, and antennae
         const wingShape = new THREE.Shape();
-        wingShape.moveTo(0, 0);
-        wingShape.bezierCurveTo(0.16, 0.18, 0.28, 0.12, 0.22, -0.02);
-        wingShape.bezierCurveTo(0.24, -0.14, 0.1, -0.18, 0, -0.08);
+        wingShape.moveTo(0, 0.04);
+        wingShape.bezierCurveTo(0.16, 0.22, 0.3, 0.16, 0.25, -0.01);
+        wingShape.bezierCurveTo(0.22, -0.06, 0.16, -0.05, 0.18, -0.12);
+        wingShape.bezierCurveTo(0.19, -0.2, 0.07, -0.22, 0, -0.1);
         wingShape.closePath();
 
         const wingGeo = new THREE.ShapeGeometry(wingShape);
-        const rightWing = new THREE.Mesh(wingGeo, matA);
-        const leftWing = new THREE.Mesh(wingGeo, matB);
-        leftWing.scale.x = -1;
-        rightWing.castShadow = leftWing.castShadow = true;
+        const rightWing = new THREE.Group();
+        const rwMesh = new THREE.Mesh(wingGeo, matA);
+        rwMesh.castShadow = true;
+        const rSpot1 = new THREE.Mesh(new THREE.CircleGeometry(0.042, 12), matB);
+        rSpot1.position.set(0.14, 0.06, 0.004);
+        const rSpot2 = new THREE.Mesh(new THREE.CircleGeometry(0.026, 10), matWhite);
+        rSpot2.position.set(0.11, -0.11, 0.004);
+        rightWing.add(rwMesh, rSpot1, rSpot2);
+
+        const leftWing = new THREE.Group();
+        const lwMesh = new THREE.Mesh(wingGeo, matA);
+        lwMesh.scale.x = -1;
+        lwMesh.castShadow = true;
+        const lSpot1 = rSpot1.clone();
+        lSpot1.position.x = -0.14;
+        const lSpot2 = rSpot2.clone();
+        lSpot2.position.x = -0.11;
+        leftWing.add(lwMesh, lSpot1, lSpot2);
 
         const body = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.018, 0.015, 0.2, 8),
+          new THREE.CylinderGeometry(0.018, 0.014, 0.22, 10),
           new THREE.MeshStandardMaterial({ color: 0x3b2845 })
         );
+        const antMat = new THREE.MeshBasicMaterial({ color: 0x3b2845 });
+        for (let s = -1; s <= 1; s += 2) {
+          const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.08, 6), antMat);
+          ant.position.set(s * 0.022, 0.13, 0.01);
+          ant.rotation.z = -s * 0.4;
+          kiteGroup.add(ant);
+        }
         kiteGroup.add(rightWing, leftWing, body);
         tailSegments.push(rightWing, leftWing);
       } else if (typeInfo.id === 'dragon') {
-        const head = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.11, 0.14), matA);
+        // Ornate Chinese dragon kite with snout, eyes, whiskers & 10 ringed segments
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.11, 0.15), matA);
         head.castShadow = true;
-        kiteGroup.add(head);
+        const snout = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.06, 0.08), matB);
+        snout.position.set(0, -0.015, 0.09);
+        kiteGroup.add(head, snout);
         const hornMat = new THREE.MeshStandardMaterial({ color: 0xffbe0b });
+        const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
         for (let s = -1; s <= 1; s += 2) {
-          const horn = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.07, 6), hornMat);
-          horn.position.set(s * 0.045, 0.08, -0.02);
-          kiteGroup.add(horn);
+          const horn = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.08, 6), hornMat);
+          horn.position.set(s * 0.045, 0.085, -0.02);
+          horn.rotation.z = -s * 0.25;
+          const eye = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 8), eyeMat);
+          eye.position.set(s * 0.052, 0.025, 0.065);
+          kiteGroup.add(horn, eye);
         }
-        for (let i = 0; i < 8; i++) {
+        for (let i = 0; i < 10; i++) {
+          const r = 0.06 - i * 0.0042;
           const disc = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.055 - i * 0.004, 0.055 - i * 0.004, 0.03, 10),
+            new THREE.CylinderGeometry(r, r, 0.026, 12),
             i % 2 === 0 ? matA : matB
           );
           disc.rotation.x = Math.PI / 2;
-          disc.position.set(0, -0.06 - i * 0.065, -0.04 - i * 0.02);
+          disc.position.set(0, -0.06 - i * 0.058, -0.04 - i * 0.018);
           kiteGroup.add(disc);
           tailSegments.push(disc);
         }
       } else {
-        // Whale parafoil kite
-        const body = new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 12), matA);
-        body.scale.set(0.85, 0.85, 1.55);
+        // Cute detailed whale parafoil kite with dorsal fin, pectoral fins & eyes
+        const body = new THREE.Mesh(new THREE.SphereGeometry(0.135, 16, 14), matA);
+        body.scale.set(0.88, 0.86, 1.6);
         body.castShadow = true;
-        const belly = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), matB);
-        belly.scale.set(0.78, 0.55, 1.35);
-        belly.position.y = -0.04;
-        const fluke = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.02, 0.09), matA);
-        fluke.position.set(0, 0.02, -0.2);
-        kiteGroup.add(body, belly, fluke);
+        const belly = new THREE.Mesh(new THREE.SphereGeometry(0.115, 14, 12), matWhite);
+        belly.scale.set(0.8, 0.52, 1.4);
+        belly.position.y = -0.045;
+        const dorsal = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.09, 4), matA);
+        dorsal.position.set(0, 0.12, -0.02);
+        dorsal.rotation.x = -0.35;
+        const fluke = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.02, 0.095), matA);
+        fluke.position.set(0, 0.02, -0.22);
+        const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+        for (let s = -1; s <= 1; s += 2) {
+          const pec = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.016, 0.055), matB);
+          pec.position.set(s * 0.12, -0.02, 0.03);
+          pec.rotation.z = -s * 0.3;
+          const eye = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 8), eyeMat);
+          eye.position.set(s * 0.088, 0.015, 0.12);
+          kiteGroup.add(pec, eye);
+        }
+        kiteGroup.add(body, belly, dorsal, fluke);
         tailSegments.push(fluke);
       }
 
       // Invisible hit sphere for easy mobile tapping
       const hitMesh = new THREE.Mesh(
-        new THREE.SphereGeometry(0.28, 8, 8),
+        new THREE.SphereGeometry(0.3, 8, 8),
         new THREE.MeshBasicMaterial({ visible: false })
       );
       kiteGroup.add(hitMesh);
 
       return { group: kiteGroup, hitMesh, tailSegments, glowMats: glowMat, typeId: typeInfo.id };
-    }
-
-    function spawnKidAndKite(typeIdx) {
+    }    function spawnKidAndKite(typeIdx) {
       const tInfo = KITE_TYPES[typeIdx % KITE_TYPES.length];
       const shirtColor = SHIRT_COLORS[kiteEntities.length % SHIRT_COLORS.length];
       const skinTone = SKIN_TONES[kiteEntities.length % SKIN_TONES.length];
@@ -958,7 +1083,7 @@
       gustBoost = 4.5;
       windAngle += (Math.random() - 0.5) * 0.9;
       playWhoosh();
-      hintText.textContent = '🌬️ 一陣強風吹過玻璃箱！風箏飛得更高了！';
+      hintText.textContent = '🌬️ 一陣強風吹過草地！風箏飛得更高了！';
     }
 
     btnGust.addEventListener('click', triggerWindGust);
@@ -1095,7 +1220,7 @@
         try {
           const perm = await DeviceOrientationEvent.requestPermission();
           if (perm !== 'granted') {
-            hintText.textContent = '未授權體感權限，可用手指滑動旋轉玻璃箱';
+            hintText.textContent = '未授權體感權限，可用手指滑動旋轉視角';
             return false;
           }
         } catch (e) {
@@ -1112,7 +1237,7 @@
 
       setTimeout(() => {
         if (gyroEnabled && !hasGyroData) {
-          hintText.textContent = '未偵測到陀螺儀訊號，請直接滑動螢幕環視玻璃箱';
+          hintText.textContent = '未偵測到陀螺儀訊號，請直接滑動螢幕環視草地';
         }
       }, 1500);
       return true;
@@ -1336,20 +1461,21 @@
         // Tug animation on arm
         ent.kid.rightArmPivot.rotation.x = Math.sin(t * 2.4 + ent.phase) * 0.12 + (ent.stuntTimer > 0 ? -0.35 : 0);
 
-        // Kite position downwind from kid, constrained inside circular glass box
+        // Kite position downwind from kid, constrained inside invisible spherical container
         const windDrift = 0.72 + gustBoost * 0.1;
         let kiteX = ent.pos.x + wx * windDrift + Math.sin(t * 1.4 + ent.phase) * 0.26;
         let kiteZ = ent.pos.y + wz * windDrift + Math.cos(t * 1.15 + ent.phase) * 0.24;
-        const maxKiteR = BOX_RADIUS - 0.42;
-        const kDist = Math.hypot(kiteX, kiteZ);
-        if (kDist > maxKiteR) {
-          kiteX = (kiteX / kDist) * maxKiteR;
-          kiteZ = (kiteZ / kDist) * maxKiteR;
+        let kiteY = MEADOW_Y + ent.kiteHeight + Math.sin(t * 1.8 + ent.phase) * 0.14 + gustBoost * 0.12;
+        const maxSphereR = SPHERE_RADIUS - 0.35;
+        const dySphere = kiteY - SPHERE_CENTER_Y;
+        const sDist = Math.hypot(kiteX, dySphere, kiteZ);
+        if (sDist > maxSphereR) {
+          const scale = maxSphereR / sDist;
+          kiteX *= scale;
+          kiteZ *= scale;
+          kiteY = SPHERE_CENTER_Y + dySphere * scale;
         }
-        const kiteY = Math.min(
-          MEADOW_Y + BOX_HEIGHT - 0.55,
-          MEADOW_Y + ent.kiteHeight + Math.sin(t * 1.8 + ent.phase) * 0.14 + gustBoost * 0.12
-        );
+        kiteY = Math.max(MEADOW_Y + 0.75, kiteY);
 
         ent.kite.group.position.set(kiteX, kiteY, kiteZ);
         ent.kite.group.rotation.y = Math.atan2(-wx, -wz) + Math.sin(t * 2 + ent.phase) * 0.18;
