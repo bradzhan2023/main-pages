@@ -201,7 +201,7 @@
  <button class="btn btn-icon-mini" id="btn-fullscreen" title="切換全螢幕與隱藏介面">⛶ 全螢幕</button>
  </div>
  </div>
- <div class="hint-pill hud-collapsible" id="hint-text">夜間生物螢光花紋與鰭脈（發光條紋／斑點／鰭緣）・長按冒泡・單指吸引魚群・雙指縮放</div>
+ <div class="hint-pill hud-collapsible" id="hint-text">長按冒泡吸引魚群繞圈嬉戲・柔緩水草律動・夜間螢光花紋與鰭脈・雙指縮放</div>
  <div class="bottom-controls hud-collapsible">
  <button class="btn active" id="btn-camera">📷 AR 相機</button>
  <button class="btn" id="btn-mode">🌓 自動日夜</button>
@@ -3477,6 +3477,7 @@
  }
  }
 
+ const swayTime = elapsed * 0.48; // Gentle, slow underwater current sway
  for (const sw of seaweeds) {
  if (sw.mesh) {
  const pos = sw.mesh.geometry.attributes.position;
@@ -3487,15 +3488,15 @@
  const ry = rest[idx + 1];
  const t = ry / h;
  const bend = t * t;
- const waveX = Math.sin(elapsed * sw.freq - t * 3.8 + sw.phase) * sw.amp * bend;
- const waveZ = Math.cos(elapsed * (sw.freq * 0.82) - t * 3.2 + sw.phase) * (sw.amp * 0.7) * bend;
+ const waveX = Math.sin(swayTime * sw.freq - t * 3.4 + sw.phase) * (sw.amp * 0.88) * bend;
+ const waveZ = Math.cos(swayTime * (sw.freq * 0.82) - t * 2.9 + sw.phase) * (sw.amp * 0.62) * bend;
  pos.array[idx] = rest[idx] + waveX;
  pos.array[idx + 2] = rest[idx + 2] + waveZ;
  }
  pos.needsUpdate = true;
  } else if (sw.group) {
- sw.group.rotation.z = Math.sin(elapsed * sw.freq + sw.phase) * sw.amp;
- sw.group.rotation.x = Math.cos(elapsed * (sw.freq * 0.85) + sw.phase) * (sw.amp * 0.65);
+ sw.group.rotation.z = Math.sin(swayTime * sw.freq + sw.phase) * (sw.amp * 0.85);
+ sw.group.rotation.x = Math.cos(swayTime * (sw.freq * 0.85) + sw.phase) * (sw.amp * 0.58);
  }
  }
 
@@ -3508,6 +3509,13 @@
  holdEmitAccum -= 0.065;
  const emitPos = screenToWaterPoint(holdScreenPos.x, holdScreenPos.y);
  spawnBubbleAt(emitPos);
+ for (const cr of crawlers) {
+ if (cr.type === 'shrimp') {
+ cr.target = emitPos.clone().add(
+ new THREE.Vector3((Math.random() - 0.5) * 0.35, Math.random() * 0.35, (Math.random() - 0.5) * 0.35)
+ );
+ }
+ }
  }
  }
 
@@ -3650,10 +3658,39 @@
  pellets.splice(nearest, 1);
  }
  }
+ } else if ((isHoldingBubble || touchBubbles.length > 0) && arch !== 'jellyfish') {
+ // Fish become curious about the rising bubble stream and circle playfully around it!
+ let bubbleCenter = null;
+ if (isHoldingBubble) {
+ bubbleCenter = screenToWaterPoint(holdScreenPos.x, holdScreenPos.y);
+ // Aim slightly above the emitter point where the bubble column rises
+ bubbleCenter.y = THREE.MathUtils.clamp(bubbleCenter.y + 0.35, FISH_ZONE_MIN_Y + 0.2, FISH_ZONE_MAX_Y - 0.1);
+ } else {
+ // Follow the centroid of the currently rising touch bubbles
+ bubbleCenter = new THREE.Vector3();
+ const sampleCount = Math.min(touchBubbles.length, 8);
+ for (let bi = touchBubbles.length - sampleCount; bi < touchBubbles.length; bi++) {
+ bubbleCenter.add(touchBubbles[bi].mesh.position);
+ }
+ bubbleCenter.divideScalar(sampleCount);
+ bubbleCenter.y = THREE.MathUtils.clamp(bubbleCenter.y, FISH_ZONE_MIN_Y + 0.2, FISH_ZONE_MAX_Y - 0.1);
+ }
+
+ // Each fish orbits around the bubble column at its own radius, vertical offset, and angular phase
+ const orbitDir = (f.species.archetype === 'tang' || f.species.archetype === 'clownfish') ? -1 : 1;
+ const orbitAngle = elapsed * (0.95 + f.speed * 1.8) * orbitDir + f.glowPhase * 2.0;
+ const orbitRadius = 0.26 + (f.glowPhase % 1.0) * 0.34;
+ const verticalBob = Math.sin(elapsed * 1.4 + f.glowPhase) * 0.24;
+
+ goal = new THREE.Vector3(
+ bubbleCenter.x + Math.cos(orbitAngle) * orbitRadius,
+ THREE.MathUtils.clamp(bubbleCenter.y + verticalBob, FISH_ZONE_MIN_Y + 0.12, FISH_ZONE_MAX_Y - 0.12),
+ bubbleCenter.z + Math.sin(orbitAngle) * orbitRadius
+ );
+ currentSpeed = f.speed * (sprintBoost * 0.92);
  } else if (f.attractTimer > 0 && f.attractPoint) {
  f.attractTimer -= dt;
  goal = f.attractPoint;
- // Species with higher speed & sprintMult rush over fast; Lionfish/Seahorse/Jellyfish glide over leisurely
  currentSpeed = f.speed * sprintBoost;
  } else if (f.root.position.distanceTo(f.target) < 0.38) {
  f.target = randomPointInWater();
