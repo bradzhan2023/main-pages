@@ -201,7 +201,7 @@
  <button class="btn btn-icon-mini" id="btn-fullscreen" title="切換全螢幕與隱藏介面">⛶ 全螢幕</button>
  </div>
  </div>
- <div class="hint-pill hud-collapsible" id="hint-text">慢活療癒泳速・丁達爾水中光束與水波焦散・雙指捏合縮放・單指點擊吸引魚群</div>
+ <div class="hint-pill hud-collapsible" id="hint-text">夜間生物螢光花紋與鰭脈（發光條紋／斑點／鰭緣）・長按冒泡・單指吸引魚群・雙指縮放</div>
  <div class="bottom-controls hud-collapsible">
  <button class="btn active" id="btn-camera">📷 AR 相機</button>
  <button class="btn" id="btn-mode">🌓 自動日夜</button>
@@ -937,17 +937,15 @@
  armGeo.translate(0, 0.015, 0.085);
 
  const starMat = new THREE.MeshStandardMaterial({
- color: mainColor, roughness: 0.55,
+ color: mainColor, roughness: 0.55
+ });
+
+ const bumpGeo = new THREE.SphereGeometry(0.0095, 6, 6);
+ const bumpMat = new THREE.MeshStandardMaterial({
+ color: bumpColor, roughness: 0.3,
  emissive: new THREE.Color(glowColor), emissiveIntensity: 0.0
  });
- nightGlowProps.push({ mat: starMat, strength: 0.75 });
-
- const bumpGeo = new THREE.SphereGeometry(0.0085, 6, 6);
- const bumpMat = new THREE.MeshStandardMaterial({
- color: bumpColor, roughness: 0.4,
- emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.0
- });
- nightGlowProps.push({ mat: bumpMat, strength: 0.5 });
+ nightGlowProps.push({ mat: bumpMat, strength: 1.55 });
 
  const discGeo = new THREE.SphereGeometry(0.055, 12, 10);
  discGeo.scale(1.0, 0.42, 1.0);
@@ -1710,9 +1708,10 @@
  }
  }
 
- // 5. Realistic Refractive & Specular Air Bubbles (菲涅爾超透亮水膜＋頂部主反光與底部焦散反光氣泡)
+ // 5. High-Clarity Refractive & Specular Air Bubbles + Touch-Hold Bubble Stream (清晰高對比外緣折光氣泡＋長按螢幕持續冒泡)
  const bubbles = [];
- const bubbleGeo = new THREE.SphereGeometry(0.036, 22, 18);
+ const touchBubbles = []; // Temporary bubbles spawned when holding a finger on screen
+ const bubbleGeo = new THREE.SphereGeometry(0.042, 24, 20);
  const bubbleMat = new THREE.ShaderMaterial({
  transparent: true,
  depthWrite: false,
@@ -1738,24 +1737,28 @@
  vec3 V = normalize(vViewDir);
  float ndotv = clamp(dot(N, V), 0.0, 1.0);
 
- // Crystal-clear transparent center with sharp refractive Fresnel rim
- float fresnel = pow(1.0 - ndotv, 2.8);
+ // Pronounced refractive outer meniscus rim (wider & sharper edge ring so bubbles pop clearly against bright backgrounds)
+ float outerRim = pow(1.0 - ndotv, 1.85);
+ float crispEdge = smoothstep(0.55, 0.06, ndotv);
+ // Subtle dark total-internal-reflection band just inside the bright outer edge for 3D spherical definition
+ float innerDarkRing = smoothstep(0.45, 0.24, ndotv) * smoothstep(0.08, 0.24, ndotv);
 
- // Primary sharp overhead light reflection + secondary bottom caustics reflection
+ // Primary crisp overhead sun glint + secondary bottom caustics reflection
  vec3 L1 = normalize(vec3(0.42, 0.78, 0.46));
  vec3 H1 = normalize(L1 + V);
- float specMain = pow(max(dot(N, H1), 0.0), 72.0) * 1.45;
+ float specMain = pow(max(dot(N, H1), 0.0), 56.0) * 1.65;
 
  vec3 L2 = normalize(vec3(-0.35, -0.72, 0.55));
  vec3 H2 = normalize(L2 + V);
- float specSub = pow(max(dot(N, H2), 0.0), 24.0) * 0.45;
+ float specSub = pow(max(dot(N, H2), 0.0), 18.0) * 0.65;
 
- vec3 dayRim = vec3(0.86, 0.98, 1.0);
- vec3 nightRim = vec3(0.45, 0.88, 1.0);
+ vec3 dayRim = vec3(0.92, 0.99, 1.0);
+ vec3 nightRim = vec3(0.52, 0.92, 1.0);
  vec3 rimColor = mix(dayRim, nightRim, uNight);
+ vec3 darkTint = mix(vec3(0.06, 0.24, 0.36), vec3(0.02, 0.10, 0.22), uNight);
 
- vec3 col = rimColor * (fresnel * 0.95 + specSub) + vec3(1.0) * specMain;
- float alpha = clamp(0.03 + fresnel * 0.78 + specMain * 0.95 + specSub * 0.42, 0.0, 0.96);
+ vec3 col = mix(rimColor, darkTint, innerDarkRing * 0.42) * (outerRim * 1.05 + crispEdge * 0.55 + specSub) + vec3(1.0) * specMain;
+ float alpha = clamp(0.05 + outerRim * 0.78 + crispEdge * 0.45 + innerDarkRing * 0.22 + specMain * 0.98 + specSub * 0.55, 0.0, 0.98);
  gl_FragColor = vec4(col, alpha);
  }
  `
@@ -1763,7 +1766,7 @@
 
  for (let i = 0; i < 42; i++) {
  const b = new THREE.Mesh(bubbleGeo, bubbleMat);
- const s = 0.42 + Math.random() * 1.15;
+ const s = 0.48 + Math.random() * 1.15;
  b.scale.setScalar(s);
  resetBubble(b, true);
  tankGroup.add(b);
@@ -1782,6 +1785,26 @@
  mesh.position.z = Math.sin(a) * r;
  const minY = FLOOR_BASE_Y + (r * r) * 0.08 + 0.1;
  mesh.position.y = randomY ? (minY + Math.random() * (WATER_Y - minY)) : minY;
+ }
+
+ function spawnBubbleAt(pos3d) {
+ const b = new THREE.Mesh(bubbleGeo, bubbleMat);
+ const s = 0.35 + Math.random() * 0.95;
+ b.scale.setScalar(s);
+ b.position.set(
+ pos3d.x + (Math.random() - 0.5) * 0.12,
+ pos3d.y + (Math.random() - 0.5) * 0.08,
+ pos3d.z + (Math.random() - 0.5) * 0.12
+ );
+ tankGroup.add(b);
+ touchBubbles.push({
+ mesh: b,
+ baseScale: s,
+ speed: 0.35 + Math.random() * 0.32,
+ driftX: (Math.random() - 0.5) * 0.12,
+ driftZ: (Math.random() - 0.5) * 0.12,
+ wobble: Math.random() * 10
+ });
  }
 
  // 5B. Benthic & Plant-Climbing Creatures: Shrimp (蝦子穿梭水草與底砂), Crabs (螃蟹橫行揮螯), Crawling Starfish (緩步海星)
@@ -1804,8 +1827,8 @@
  emissive: new THREE.Color(0xffffff),
  emissiveIntensity: 0.0
  });
- nightGlowProps.push({ mat: bodyMat, strength: 0.95 });
- nightGlowProps.push({ mat: bandMat, strength: 0.65 });
+ // Only alternating stripes & tail fan glow at night, keeping main carapace dark
+ nightGlowProps.push({ mat: bandMat, strength: 1.25 });
 
  const segs = [
  { x: 0.055, y: 0.022, r: 0.021, mat: bodyMat },
@@ -1893,14 +1916,31 @@
  color: clawHex, roughness: 0.35,
  emissive: new THREE.Color(glowHex), emissiveIntensity: 0.0
  });
- nightGlowProps.push({ mat: shellMat, strength: 0.85 });
- nightGlowProps.push({ mat: clawMat, strength: 0.95 });
+ // Carapace stays dark silhouette; claws & glowing dorsal spots emit bioluminescence
+ nightGlowProps.push({ mat: clawMat, strength: 1.15 });
 
  const bodyGeo = new THREE.SphereGeometry(0.068, 16, 12);
  bodyGeo.scale(1.32, 0.46, 1.02);
  const body = new THREE.Mesh(bodyGeo, shellMat);
  body.position.y = 0.036;
  crab.add(body);
+
+ // Glowing bioluminescent spots along crab carapace
+ const spotMat = new THREE.MeshStandardMaterial({
+ color: glowHex, roughness: 0.25,
+ emissive: new THREE.Color(glowHex), emissiveIntensity: 0.0
+ });
+ nightGlowProps.push({ mat: spotMat, strength: 1.45 });
+ const crabSpots = [
+ [0, 0.067, 0.015], [-0.032, 0.063, 0.005], [0.032, 0.063, 0.005],
+ [-0.045, 0.058, -0.02], [0.045, 0.058, -0.02], [0, 0.064, -0.028]
+ ];
+ for (const [sx, sy, sz] of crabSpots) {
+ const spDot = new THREE.Mesh(new THREE.SphereGeometry(0.0075, 8, 6), spotMat);
+ spDot.scale.set(1.2, 0.45, 1.2);
+ spDot.position.set(sx, sy, sz);
+ crab.add(spDot);
+ }
 
  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x05070d });
  for (const side of [1, -1]) {
@@ -2125,6 +2165,80 @@
  }
  const lionRayTex = createLionfishRayTexture();
 
+ // Procedural Bioluminescent Fin Ray & Luminous Rim Texture (鰭緣光帶＋放射狀發光鰭脈貼圖)
+ function createBiolumFinTexture() {
+ const c = document.createElement('canvas');
+ c.width = 256;
+ c.height = 256;
+ const ctx = c.getContext('2d');
+ ctx.fillStyle = '#000000';
+ ctx.fillRect(0, 0, 256, 256);
+
+ // Radial glowing fin-ray veins
+ const rayCount = 14;
+ for (let r = 0; r <= rayCount; r++) {
+ const frac = r / rayCount;
+ const angle = (frac - 0.5) * 1.45;
+ const ex = 128 + Math.sin(angle) * 145;
+ const ey = 128 - Math.cos(angle) * 145;
+ const grad = ctx.createLinearGradient(128, 128, ex, ey);
+ grad.addColorStop(0.0, 'rgba(255,255,255,0.12)');
+ grad.addColorStop(0.45, 'rgba(255,255,255,0.72)');
+ grad.addColorStop(0.88, 'rgba(255,255,255,1.0)');
+ grad.addColorStop(1.0, 'rgba(255,255,255,0.95)');
+ ctx.strokeStyle = grad;
+ ctx.lineWidth = r % 2 === 0 ? 3.2 : 1.8;
+ ctx.beginPath();
+ ctx.moveTo(128, 128);
+ ctx.lineTo(ex, ey);
+ ctx.stroke();
+ }
+
+ // Outer luminous perimeter rim glow (鰭邊一圈霓虹亮緣)
+ const radialRim = ctx.createRadialGradient(128, 128, 42, 128, 128, 128);
+ radialRim.addColorStop(0.0, 'rgba(255,255,255,0.0)');
+ radialRim.addColorStop(0.68, 'rgba(255,255,255,0.18)');
+ radialRim.addColorStop(0.88, 'rgba(255,255,255,0.85)');
+ radialRim.addColorStop(1.0, 'rgba(255,255,255,1.0)');
+ ctx.globalCompositeOperation = 'lighter';
+ ctx.fillStyle = radialRim;
+ ctx.fillRect(0, 0, 256, 256);
+
+ const tex = new THREE.CanvasTexture(c);
+ tex.wrapS = THREE.ClampToEdgeWrapping;
+ tex.wrapT = THREE.ClampToEdgeWrapping;
+ return tex;
+ }
+ const biolumFinTex = createBiolumFinTexture();
+
+ // Lionfish Banded Bioluminescence Emissive Map (only the ivory/coral stripes & central quill glow at night!)
+ function createLionfishRayGlowTexture() {
+ const c = document.createElement('canvas');
+ c.width = 64;
+ c.height = 256;
+ const ctx = c.getContext('2d');
+ ctx.fillStyle = '#000000';
+ ctx.fillRect(0, 0, 64, 256);
+ const bands = 12;
+ const bh = 256 / bands;
+ for (let i = 0; i < bands; i++) {
+ if (i % 2 === 1) {
+ // Bright glowing ivory-coral bands
+ ctx.fillStyle = '#ffffff';
+ ctx.fillRect(6, i * bh + 2, 52, bh - 4);
+ } else {
+ // Subtle thin coral outline on dark bands
+ ctx.fillStyle = '#552211';
+ ctx.fillRect(10, i * bh, 44, 3);
+ }
+ }
+ // Glowing central quill spine
+ ctx.fillStyle = 'rgba(255, 240, 220, 0.85)';
+ ctx.fillRect(29, 0, 6, 256);
+ return new THREE.CanvasTexture(c);
+ }
+ const lionRayGlowTex = createLionfishRayGlowTexture();
+
  // 6. Anatomically Detailed Lionfish & Marine Creatures Roster (10 Distinct Species)
  const lathePoints = [];
  const latheSteps = 22;
@@ -2315,6 +2429,95 @@
  const sp = MARINE_SPECIES[speciesIdx % MARINE_SPECIES.length];
  const fishRoot = new THREE.Group();
 
+ // Generate a per-species procedural pattern emissiveMap for standard/torso fish so ONLY their stripes, spots, or neon bands light up at night!
+ function buildTorsoPatternGlowMap(archetype, glowHex) {
+ const c = document.createElement('canvas');
+ c.width = 256;
+ c.height = 128;
+ const ctx = c.getContext('2d');
+ ctx.fillStyle = '#000000';
+ ctx.fillRect(0, 0, 256, 128);
+
+ const gCol = new THREE.Color(glowHex);
+ const cssGlow = `rgb(${Math.round(gCol.r * 255)}, ${Math.round(gCol.g * 255)}, ${Math.round(gCol.b * 255)})`;
+
+ if (archetype === 'neon') {
+ // Electric Neon Tetra lateral streak + glowing tail-base spot
+ const grad = ctx.createLinearGradient(0, 48, 0, 74);
+ grad.addColorStop(0, 'rgba(0,0,0,0)');
+ grad.addColorStop(0.5, '#7df9ff');
+ grad.addColorStop(1, 'rgba(0,0,0,0)');
+ ctx.fillStyle = grad;
+ ctx.fillRect(18, 46, 175, 28);
+
+ ctx.fillStyle = '#ff4d6d';
+ ctx.beginPath();
+ ctx.ellipse(215, 76, 32, 16, 0, 0, Math.PI * 2);
+ ctx.fill();
+ } else if (archetype === 'clownfish') {
+ // Three iconic luminous white-orange edged vertical bands
+ ctx.shadowColor = cssGlow;
+ ctx.shadowBlur = 10;
+ ctx.fillStyle = '#ffffff';
+ for (const bx of [58, 128, 198]) {
+ ctx.beginPath();
+ ctx.roundRect(bx - 10, 6, 20, 116, 10);
+ ctx.fill();
+ }
+ } else if (archetype === 'tang') {
+ // Royal Blue Tang palette-shaped neon cyan contour & dorsal ridge
+ ctx.strokeStyle = '#38bdf8';
+ ctx.lineWidth = 11;
+ ctx.shadowColor = '#7dd3fc';
+ ctx.shadowBlur = 12;
+ ctx.beginPath();
+ ctx.ellipse(128, 60, 76, 32, 0, 0, Math.PI * 2);
+ ctx.stroke();
+
+ ctx.fillStyle = '#facc15';
+ ctx.fillRect(212, 48, 28, 32);
+ } else if (archetype === 'angelfish') {
+ // Elegant vertical bioluminescent bars + dorsal/ventral crest line
+ ctx.shadowColor = cssGlow;
+ ctx.shadowBlur = 10;
+ ctx.fillStyle = cssGlow;
+ for (const bx of [68, 118, 168]) {
+ ctx.fillRect(bx - 7, 4, 14, 120);
+ }
+ } else if (archetype === 'puffer') {
+ // Polka-dot bioluminescent constellation spots across body
+ ctx.shadowColor = '#fef08a';
+ ctx.shadowBlur = 8;
+ ctx.fillStyle = '#fef9c3';
+ for (let r = 18; r < 115; r += 24) {
+ for (let col = 24; col < 236; col += 28) {
+ const ox = col + ((r / 24) % 2) * 12;
+ ctx.beginPath();
+ ctx.arc(ox, r, 5.5, 0, Math.PI * 2);
+ ctx.fill();
+ }
+ }
+ } else if (archetype === 'lionfish') {
+ // Zebra vertical tiger stripes along the flanks
+ ctx.shadowColor = '#ff758f';
+ ctx.shadowBlur = 8;
+ ctx.fillStyle = '#ffe5ec';
+ for (let sx = 24; sx < 236; sx += 26) {
+ ctx.fillRect(sx, 6, 9, 116);
+ }
+ } else {
+ // Anthias / standard: glowing lateral stripe + cheek bar + dorsal trim
+ ctx.shadowColor = cssGlow;
+ ctx.shadowBlur = 10;
+ ctx.fillStyle = cssGlow;
+ ctx.fillRect(28, 56, 195, 12);
+ ctx.fillRect(48, 12, 150, 8);
+ }
+ return new THREE.CanvasTexture(c);
+ }
+
+ const patternGlowMap = buildTorsoPatternGlowMap(sp.archetype, sp.glow);
+
  const torsoMat = new THREE.MeshPhysicalMaterial({
  vertexColors: true,
  bumpMap: fishScaleBump,
@@ -2325,7 +2528,8 @@
  iridescenceIOR: 1.35,
  clearcoat: 0.85,
  clearcoatRoughness: 0.14,
- emissive: new THREE.Color(sp.glow),
+ emissive: new THREE.Color(0xffffff),
+ emissiveMap: patternGlowMap,
  emissiveIntensity: 0.0
  });
 
@@ -2333,17 +2537,18 @@
  color: sp.fin,
  roughness: 0.28,
  transparent: true,
- opacity: 0.82,
+ opacity: 0.84,
  iridescence: 0.45,
  side: THREE.DoubleSide,
  emissive: new THREE.Color(sp.glow),
+ emissiveMap: biolumFinTex,
  emissiveIntensity: 0.0
  });
 
  const scleraMat = new THREE.MeshStandardMaterial({
  color: 0xf8fafc,
  roughness: 0.15,
- emissive: new THREE.Color(0xffffff),
+ emissive: new THREE.Color(sp.glow),
  emissiveIntensity: 0.0
  });
 
@@ -2351,7 +2556,9 @@
  let pecLPivot = null;
  let pecRPivot = null;
  let lionSpines = [];
+ let lionRayMat = null;
  let jellyBell = null;
+ let jellyBellMat = null;
  let jellyTentacles = [];
 
  if (sp.archetype === 'seahorse') {
@@ -2362,6 +2569,21 @@
  const cBelly = new THREE.Color(sp.belly);
  const cStripe = new THREE.Color(sp.stripe);
  const cOut = new THREE.Color();
+
+ // Build horizontal ring-segment glow texture for seahorse armor ridges
+ const shGlowCanvas = document.createElement('canvas');
+ shGlowCanvas.width = 64;
+ shGlowCanvas.height = 256;
+ const sctx = shGlowCanvas.getContext('2d');
+ sctx.fillStyle = '#000000';
+ sctx.fillRect(0, 0, 64, 256);
+ sctx.fillStyle = '#fde047';
+ for (let y = 10; y < 248; y += 16) {
+ sctx.fillRect(0, y, 64, 5);
+ }
+ const shGlowMap = new THREE.CanvasTexture(shGlowCanvas);
+ torsoMat.emissiveMap = shGlowMap;
+ torsoMat.emissive = new THREE.Color(sp.glow);
 
  for (let i = 0; i < pos.count; i++) {
  const vx = pos.getX(i);
@@ -2383,15 +2605,14 @@
  const snoutGeo = new THREE.CylinderGeometry(0.008, 0.014, 0.068, 10);
  snoutGeo.rotateZ(-Math.PI / 2);
  const snoutMat = new THREE.MeshStandardMaterial({
- color: sp.body, roughness: 0.3,
- emissive: new THREE.Color(sp.glow), emissiveIntensity: 0.0
+ color: sp.body, roughness: 0.3
  });
  const snout = new THREE.Mesh(snoutGeo, snoutMat);
  snout.position.set(0.072, 0.145, 0);
  fishRoot.add(snout);
 
  const crownGeo = new THREE.ConeGeometry(0.018, 0.032, 6);
- const crown = new THREE.Mesh(crownGeo, snoutMat);
+ const crown = new THREE.Mesh(crownGeo, finMat);
  crown.position.set(0.035, 0.192, 0);
  fishRoot.add(crown);
 
@@ -2432,12 +2653,34 @@
  jGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
  jGeo.computeVertexNormals();
 
- const jMat = new THREE.MeshPhysicalMaterial({
- vertexColors: true, roughness: 0.12, transparent: true, opacity: 0.74,
+ // Jellyfish bell glows along its lower ruffled rim & radial canals rather than uniformly
+ const jGlowCanvas = document.createElement('canvas');
+ jGlowCanvas.width = 128;
+ jGlowCanvas.height = 128;
+ const jctx = jGlowCanvas.getContext('2d');
+ jctx.fillStyle = '#000000';
+ jctx.fillRect(0, 0, 128, 128);
+ const rimGrad = jctx.createLinearGradient(0, 0, 0, 128);
+ rimGrad.addColorStop(0.0, '#ffffff');
+ rimGrad.addColorStop(0.28, '#a855f7');
+ rimGrad.addColorStop(0.65, '#11051c');
+ rimGrad.addColorStop(1.0, '#3b0764');
+ jctx.fillStyle = rimGrad;
+ jctx.fillRect(0, 0, 128, 128);
+ jctx.fillStyle = '#f5d0fe';
+ for (let x = 8; x < 128; x += 16) {
+ jctx.fillRect(x, 0, 3, 128);
+ }
+ const jGlowMap = new THREE.CanvasTexture(jGlowCanvas);
+
+ jellyBellMat = new THREE.MeshPhysicalMaterial({
+ vertexColors: true, roughness: 0.12, transparent: true, opacity: 0.76,
  iridescence: 0.7, side: THREE.DoubleSide,
- emissive: new THREE.Color(sp.glow), emissiveIntensity: 0.0
+ emissive: new THREE.Color(sp.glow),
+ emissiveMap: jGlowMap,
+ emissiveIntensity: 0.0
  });
- jellyBell = new THREE.Mesh(jGeo, jMat);
+ jellyBell = new THREE.Mesh(jGeo, jellyBellMat);
  fishRoot.add(jellyBell);
 
  const coreGeo = new THREE.TorusGeometry(0.045, 0.012, 8, 18);
@@ -2496,38 +2739,35 @@
  torsoGeo.computeVertexNormals();
  fishRoot.add(new THREE.Mesh(torsoGeo, torsoMat));
 
- const hornMat = new THREE.MeshStandardMaterial({
- map: lionRayTex, transparent: true, alphaTest: 0.1, side: THREE.DoubleSide,
- emissive: new THREE.Color(sp.glow), emissiveIntensity: 0.0
+ // Lionfish feathery rays glow ONLY along their ivory bands & central spine quill!
+ lionRayMat = new THREE.MeshPhysicalMaterial({
+ map: lionRayTex,
+ roughness: 0.28,
+ transparent: true,
+ opacity: 0.94,
+ side: THREE.DoubleSide,
+ emissive: new THREE.Color(0xff758f),
+ emissiveMap: lionRayGlowTex,
+ emissiveIntensity: 0.0
  });
+
  const eyeX = 0.115 * sp.bodyScale[0] * 0.65;
  const eyeY = 0.032 * sp.bodyScale[1];
  const eyeZ = 0.072 * sp.bodyScale[2];
  addEyesToHead(fishRoot, eyeX, eyeY, eyeZ, scleraMat, 0xf59e0b, 0.023);
 
  for (const side of [1, -1]) {
- const browTent = new THREE.Mesh(createCurvedLionRayGeo(0.095, 0.016, 0.028), hornMat);
+ const browTent = new THREE.Mesh(createCurvedLionRayGeo(0.095, 0.016, 0.028), lionRayMat);
  browTent.position.set(eyeX + 0.005, eyeY + 0.022, side * (eyeZ * 0.78));
  browTent.rotation.z = -0.15;
  browTent.rotation.x = side * 0.18;
  fishRoot.add(browTent);
 
- const jawTent = new THREE.Mesh(createCurvedLionRayGeo(0.068, 0.015, 0.018), hornMat);
+ const jawTent = new THREE.Mesh(createCurvedLionRayGeo(0.068, 0.015, 0.018), lionRayMat);
  jawTent.position.set(eyeX + 0.022, -0.025, side * (eyeZ * 0.65));
  jawTent.rotation.z = Math.PI - 0.35;
  fishRoot.add(jawTent);
  }
-
- // Broad Majestic Butterfly-Wing Pectoral Fins (12 long striped feathery plumes per wing)
- const rayMat = new THREE.MeshPhysicalMaterial({
- map: lionRayTex,
- roughness: 0.28,
- transparent: true,
- opacity: 0.94,
- side: THREE.DoubleSide,
- emissive: new THREE.Color(sp.glow),
- emissiveIntensity: 0.0
- });
 
  pecLPivot = new THREE.Group();
  pecLPivot.position.set(0.044, -0.012, 0.08 * sp.bodyScale[2]);
@@ -2542,7 +2782,7 @@
  const wf = w / (rayCount - 1);
  const rLen = 0.27 + Math.sin(wf * Math.PI) * 0.09;
  const rayGeo = createCurvedLionRayGeo(rLen, 0.026, 0.055);
- const ray = new THREE.Mesh(rayGeo, rayMat);
+ const ray = new THREE.Mesh(rayGeo, lionRayMat);
  ray.rotation.x = side * THREE.MathUtils.lerp(0.88, 1.42, Math.sin(wf * Math.PI * 0.85 + 0.2));
  ray.rotation.z = THREE.MathUtils.lerp(-0.18, 1.48, wf);
  ray.rotation.y = side * THREE.MathUtils.lerp(0.38, -0.48, wf);
@@ -2552,12 +2792,11 @@
  }
  fishRoot.add(pecLPivot, pecRPivot);
 
- // 13 Tall Curved Dorsal Venomous Plumes
  for (let s = 0; s < 13; s++) {
  const frac = s / 12;
  const sLen = 0.22 + Math.sin(frac * Math.PI * 0.88 + 0.15) * 0.09;
  const spineGeo = createCurvedLionRayGeo(sLen, 0.02, 0.05);
- const spine = new THREE.Mesh(spineGeo, rayMat);
+ const spine = new THREE.Mesh(spineGeo, lionRayMat);
  const sx = THREE.MathUtils.lerp(0.075, -0.095, frac);
  const sy = 0.072 * sp.bodyScale[1] * Math.sin(frac * Math.PI * 0.8 + 0.25);
  spine.position.set(sx, sy, 0);
@@ -2567,10 +2806,9 @@
  lionSpines.push({ mesh: spine, baseZ: spine.rotation.z, phase: s * 0.55 });
  }
 
- // Ventral & Anal Banded Spines
  for (let v = 0; v < 6; v++) {
  const vf = v / 5;
- const vSpine = new THREE.Mesh(createCurvedLionRayGeo(0.15, 0.017, 0.03), rayMat);
+ const vSpine = new THREE.Mesh(createCurvedLionRayGeo(0.15, 0.017, 0.03), lionRayMat);
  vSpine.position.set(THREE.MathUtils.lerp(0.02, -0.09, vf), -0.068 * sp.bodyScale[1], 0);
  vSpine.rotation.z = Math.PI - THREE.MathUtils.lerp(0.22, 0.88, vf);
  fishRoot.add(vSpine);
@@ -2578,11 +2816,7 @@
 
  tailPivot = new THREE.Group();
  tailPivot.position.set(-0.155 * sp.bodyScale[0] * 0.65, 0, 0);
- const lionTailMat = new THREE.MeshPhysicalMaterial({
- color: 0xfef2f2, roughness: 0.25, transparent: true, opacity: 0.45,
- side: THREE.DoubleSide, emissive: new THREE.Color(sp.glow), emissiveIntensity: 0.0
- });
- const lionTail = new THREE.Mesh(fanTailGeo, lionTailMat);
+ const lionTail = new THREE.Mesh(fanTailGeo, finMat);
  tailPivot.add(lionTail);
  fishRoot.add(tailPivot);
 
@@ -2686,6 +2920,7 @@
  }
  }
 
+ // Subtle localized aura halo (much softer so it complements the patterned markings rather than washing out the whole fish)
  const auraMat = new THREE.SpriteMaterial({
  map: glowTexture,
  color: new THREE.Color(sp.glow),
@@ -2695,7 +2930,7 @@
  depthWrite: false
  });
  const auraSprite = new THREE.Sprite(auraMat);
- auraSprite.scale.set(0.68, 0.44, 1);
+ auraSprite.scale.set(0.56, 0.36, 1);
  fishRoot.add(auraSprite);
 
  const scale = sp.baseScale * (0.9 + Math.random() * 0.22);
@@ -2717,7 +2952,9 @@
  pecLPivot,
  pecRPivot,
  lionSpines,
+ lionRayMat,
  jellyBell,
+ jellyBellMat,
  jellyTentacles,
  velocity: new THREE.Vector3((Math.random() - 0.5) * 0.55, (Math.random() - 0.5) * 0.15, (Math.random() - 0.5) * 0.55),
  target: randomPointInWater(),
@@ -2820,15 +3057,14 @@
  const tapPlane = new THREE.Plane();
  const tapHit3D = new THREE.Vector3();
 
- function attractFishToScreenPoint(clientX, clientY) {
- // Intersect finger ray with a virtual vertical viewing plane passing near the front-center of the fish zone
+ function screenToWaterPoint(clientX, clientY) {
  tapNdc.x = (clientX / window.innerWidth) * 2 - 1;
  tapNdc.y = -(clientY / window.innerHeight) * 2 + 1;
  tapRaycaster.setFromCamera(tapNdc, camera);
 
  const camDir = new THREE.Vector3();
  camera.getWorldDirection(camDir);
- const planeOrigin = camDir.clone().multiplyScalar(-0.55); // Slightly toward viewer from center
+ const planeOrigin = camDir.clone().multiplyScalar(-0.55);
  tapPlane.setFromNormalAndCoplanarPoint(camDir.clone().negate(), planeOrigin);
 
  const targetPt = new THREE.Vector3();
@@ -2839,15 +3075,18 @@
  targetPt.copy(toViewer.multiplyScalar(0.85));
  }
 
- // Clamp within comfortable swimming zone
  const horizR = Math.hypot(targetPt.x, targetPt.z);
  if (horizR > FISH_ZONE_MAX_R * 0.85) {
  const s = (FISH_ZONE_MAX_R * 0.85) / horizR;
  targetPt.x *= s;
  targetPt.z *= s;
  }
- targetPt.y = THREE.MathUtils.clamp(targetPt.y, FISH_ZONE_MIN_Y + 0.15, FISH_ZONE_MAX_Y - 0.15);
+ targetPt.y = THREE.MathUtils.clamp(targetPt.y, FISH_ZONE_MIN_Y + 0.05, FISH_ZONE_MAX_Y - 0.15);
+ return targetPt;
+ }
 
+ function attractFishToScreenPoint(clientX, clientY) {
+ const targetPt = screenToWaterPoint(clientX, clientY);
  spawnLurePulse(targetPt);
 
  // Attract all fish & shrimp toward the tapped spot; faster species will arrive noticeably ahead of slower ones!
@@ -2872,6 +3111,20 @@
  }
  }
 
+ // Hold-to-Bubble State (手指長按不放持續冒泡)
+ let isHoldingBubble = false;
+ let holdScreenPos = { x: 0, y: 0 };
+ let holdBubbleTimer = null;
+ let holdEmitAccum = 0;
+
+ function clearHoldBubble() {
+ if (holdBubbleTimer) {
+ clearTimeout(holdBubbleTimer);
+ holdBubbleTimer = null;
+ }
+ isHoldingBubble = false;
+ }
+
  canvas.addEventListener('pointerdown', (e) => {
  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
  if (activePointers.size === 1) {
@@ -2879,7 +3132,19 @@
  didPinch = false;
  prevPointer = { x: e.clientX, y: e.clientY };
  downPos = { x: e.clientX, y: e.clientY };
+ holdScreenPos = { x: e.clientX, y: e.clientY };
+ clearHoldBubble();
+
+ // Trigger continuous bubble stream after holding finger for 220ms without dragging far
+ holdBubbleTimer = setTimeout(() => {
+ if (activePointers.size === 1 && !didPinch) {
+ isHoldingBubble = true;
+ isDragging = false;
+ holdEmitAccum = 0.08; // Emit immediately upon activation
+ }
+ }, 220);
  } else if (activePointers.size === 2) {
+ clearHoldBubble();
  isDragging = false;
  didPinch = true;
  prevPinchDist = getPinchDistance();
@@ -2891,10 +3156,10 @@
  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
  if (activePointers.size >= 2) {
- // Two-finger pinch zoom
+ clearHoldBubble();
  const curDist = getPinchDistance();
  if (curDist && prevPinchDist && prevPinchDist > 5) {
- const ratio = prevPinchDist / curDist; // Spreading fingers (curDist > prev) -> smaller radius (zoom in)
+ const ratio = prevPinchDist / curDist;
  userZoomFactor = THREE.MathUtils.clamp(userZoomFactor * ratio, 0.48, 1.42);
  }
  prevPinchDist = curDist;
@@ -2902,7 +3167,19 @@
  return;
  }
 
- if (isDragging && activePointers.size === 1) {
+ if (activePointers.size === 1) {
+ holdScreenPos = { x: e.clientX, y: e.clientY };
+ const totalMove = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
+
+ // If currently holding to bubble, moving the finger smoothly moves the bubble emitter source!
+ if (isHoldingBubble) {
+ return;
+ }
+
+ // If user drags past 12px before 220ms, switch to camera orbit instead of hold-to-bubble
+ if (totalMove > 12) {
+ clearHoldBubble();
+ if (isDragging) {
  const dx = e.clientX - prevPointer.x;
  const dy = e.clientY - prevPointer.y;
  prevPointer = { x: e.clientX, y: e.clientY };
@@ -2910,19 +3187,25 @@
  manualYaw -= dx * 0.0055;
  manualPitch = THREE.MathUtils.clamp(manualPitch - dy * 0.0045, -0.95, 0.95);
  }
+ } else {
+ prevPointer = { x: e.clientX, y: e.clientY };
+ }
+ }
  });
 
  function handlePointerEnd(e) {
- const wasSingleTouch = activePointers.size === 1 && !didPinch;
+ const wasHolding = isHoldingBubble;
+ const wasSingleTouch = activePointers.size === 1 && !didPinch && !wasHolding;
+ clearHoldBubble();
  activePointers.delete(e.pointerId);
 
  if (activePointers.size < 2) {
  prevPinchDist = null;
  }
  if (activePointers.size === 1) {
- // Seamless transition if one finger remains after pinch
  const rem = Array.from(activePointers.values())[0];
  prevPointer = { x: rem.x, y: rem.y };
+ downPos = { x: rem.x, y: rem.y };
  isDragging = true;
  return;
  }
@@ -3217,6 +3500,17 @@
  }
 
  bubbleMat.uniforms.uNight.value = nightFactor;
+
+ // Continuous bubble emission while finger is held on screen
+ if (isHoldingBubble) {
+ holdEmitAccum += dt;
+ while (holdEmitAccum >= 0.065) {
+ holdEmitAccum -= 0.065;
+ const emitPos = screenToWaterPoint(holdScreenPos.x, holdScreenPos.y);
+ spawnBubbleAt(emitPos);
+ }
+ }
+
  for (const b of bubbles) {
  b.mesh.position.y += b.speed * dt;
  b.mesh.position.x += Math.sin(elapsed * 2.8 + b.wobble) * 0.0035;
@@ -3226,6 +3520,20 @@
  b.mesh.scale.set(b.baseScale * sq, b.baseScale * st, b.baseScale * sq);
  if (b.mesh.position.y >= WATER_Y - 0.05) {
  resetBubble(b.mesh, false);
+ }
+ }
+
+ for (let i = touchBubbles.length - 1; i >= 0; i--) {
+ const tb = touchBubbles[i];
+ tb.mesh.position.y += tb.speed * dt;
+ tb.mesh.position.x += (tb.driftX + Math.sin(elapsed * 3.4 + tb.wobble) * 0.06) * dt;
+ tb.mesh.position.z += (tb.driftZ + Math.cos(elapsed * 2.9 + tb.wobble) * 0.06) * dt;
+ const sq = 1.0 + Math.sin(elapsed * 7.2 + tb.wobble) * 0.095;
+ const st = 1.0 - Math.sin(elapsed * 7.2 + tb.wobble) * 0.085;
+ tb.mesh.scale.set(tb.baseScale * sq, tb.baseScale * st, tb.baseScale * sq);
+ if (tb.mesh.position.y >= WATER_Y - 0.05) {
+ tankGroup.remove(tb.mesh);
+ touchBubbles.splice(i, 1);
  }
  }
 
@@ -3307,12 +3615,20 @@
  let goal = f.target;
  let currentSpeed = f.speed;
 
- const pulse = 0.85 + 0.2 * Math.sin(elapsed * 2.6 + f.glowPhase);
- f.torsoMat.emissiveIntensity = nightFactor * 1.15 * pulse;
- f.finMat.emissiveIntensity = nightFactor * 1.45 * pulse;
- f.scleraMat.emissiveIntensity = nightFactor * 0.35;
- f.auraMat.opacity = nightFactor * 0.62 * pulse;
- const auraPulseScale = 0.65 + 0.08 * Math.sin(elapsed * 2.6 + f.glowPhase);
+ const pulse = 0.84 + 0.22 * Math.sin(elapsed * 2.4 + f.glowPhase);
+ const finPulse = 0.86 + 0.24 * Math.sin(elapsed * 2.4 + f.glowPhase - 0.8);
+ // Patterned emissiveMap lights up ONLY stripes/spots/neon lines; fins light up along rays & outer edges
+ f.torsoMat.emissiveIntensity = nightFactor * 1.55 * pulse;
+ f.finMat.emissiveIntensity = nightFactor * 1.85 * finPulse;
+ if (f.lionRayMat) {
+ f.lionRayMat.emissiveIntensity = nightFactor * 1.75 * finPulse;
+ }
+ if (f.jellyBellMat) {
+ f.jellyBellMat.emissiveIntensity = nightFactor * 1.55 * pulse;
+ }
+ f.scleraMat.emissiveIntensity = nightFactor * 0.28;
+ f.auraMat.opacity = nightFactor * 0.26 * pulse;
+ const auraPulseScale = 0.54 + 0.06 * Math.sin(elapsed * 2.4 + f.glowPhase);
  f.auraSprite.scale.set(auraPulseScale, auraPulseScale * 0.65, 1);
 
  const sprintBoost = f.species.sprintMult || 1.45;
