@@ -1,0 +1,1954 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Calibre B-01 — 機械陀飛輪腕錶模擬遊戲</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Playfair+Display:ital,wght@0,600;1,500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-deep: #0b0d12;
+      --panel-bg: rgba(20, 24, 33, 0.88);
+      --gold: #d4af37;
+    }
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      min-height: 100%;
+      background: radial-gradient(circle at 50% 20%, #1a2030 0%, #0b0d12 72%);
+      color: #e5e7eb;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      overflow-x: hidden;
+    }
+    .font-serif-luxury {
+      font-family: 'Playfair Display', Georgia, serif;
+    }
+    .font-mono-tech {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    canvas {
+      touch-action: none;
+      display: block;
+    }
+    .glass-panel {
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: rgba(255, 255, 255, 0.12);
+      height: 6px;
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #e2b857;
+      border: 2px solid #111827;
+      cursor: pointer;
+      box-shadow: 0 0 8px rgba(226, 184, 87, 0.5);
+    }
+  </style>
+</head>
+<body class="flex flex-col items-center justify-between min-h-screen px-3 py-3 sm:py-5">
+
+  <!-- Top HUD -->
+  <header class="w-full max-w-md flex items-center justify-between gap-2 mb-2">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div class="w-8 h-8 rounded-full bg-amber-500/15 border border-amber-400/40 flex items-center justify-center shrink-0">
+        <i data-lucide="watch" class="w-4 h-4 text-amber-400"></i>
+      </div>
+      <div class="min-w-0">
+        <h1 class="text-sm sm:text-base font-semibold tracking-wide text-white truncate font-serif-luxury">
+          Calibre B-01 <span class="text-amber-400/90 text-xs font-sans font-normal">Tourbillon</span>
+        </h1>
+        <p id="statusSubtitle" class="text-[11px] text-slate-400 truncate">即時機械連動機芯 • 28,800 vph</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button id="btnSound" type="button" title="切換機械滴答聲"
+        class="p-2 rounded-xl glass-panel text-slate-300 hover:text-amber-300 active:scale-95 transition">
+        <i id="iconSound" data-lucide="volume-x" class="w-4 h-4"></i>
+      </button>
+      <button id="btnSync" type="button" title="同步現在時間"
+        class="px-2.5 py-1.5 rounded-xl glass-panel text-xs font-medium text-amber-300 hover:bg-amber-500/15 active:scale-95 transition flex items-center gap-1">
+        <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+        <span>校時</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Telemetry Strip -->
+  <section class="w-full max-w-md grid grid-cols-3 gap-2 mb-2">
+    <div class="glass-panel rounded-xl px-2.5 py-1.5 flex flex-col">
+      <span class="text-[10px] uppercase tracking-wider text-slate-400">錶面時間</span>
+      <span id="readoutTime" class="font-mono-tech text-xs sm:text-sm font-semibold text-white">00:00:00</span>
+    </div>
+    <div class="glass-panel rounded-xl px-2.5 py-1.5 flex flex-col">
+      <div class="flex items-center justify-between">
+        <span class="text-[10px] uppercase tracking-wider text-slate-400">發條動力</span>
+        <span id="readoutPowerPct" class="font-mono-tech text-[11px] font-semibold text-amber-400">80%</span>
+      </div>
+      <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden mt-1">
+        <div id="powerBar" class="h-full bg-gradient-to-r from-amber-500 to-yellow-300 transition-all duration-150" style="width: 80%"></div>
+      </div>
+    </div>
+    <div class="glass-panel rounded-xl px-2.5 py-1.5 flex flex-col">
+      <span class="text-[10px] uppercase tracking-wider text-slate-400">日差 / 積分</span>
+      <span id="readoutAccuracy" class="font-mono-tech text-xs sm:text-sm font-semibold text-emerald-400">+0.0 s/d</span>
+    </div>
+  </section>
+
+  <!-- Watch Canvas Container -->
+  <main class="relative w-full max-w-md flex-1 flex items-center justify-center my-1">
+    <div id="canvasWrap" class="relative w-full aspect-square max-w-[420px] flex items-center justify-center">
+      <canvas id="watchCanvas" class="w-full h-full"></canvas>
+
+      <!-- Floating Gear Inspector Tooltip -->
+      <div id="gearToast" class="pointer-events-none opacity-0 transition-opacity duration-200 absolute top-2 left-1/2 -translate-x-1/2 glass-panel px-3 py-1.5 rounded-full text-xs text-amber-200 whitespace-nowrap shadow-lg flex items-center gap-2">
+        <span id="gearToastDot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+        <span id="gearToastText">點擊齒輪或錶冠互動</span>
+      </div>
+
+      <!-- Crown Pull / Wind Hint -->
+      <div id="crownHint" class="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 translate-x-1 flex flex-col items-center gap-0.5 text-[10px] text-amber-300/80">
+        <i data-lucide="chevrons-up-down" class="w-3.5 h-3.5 animate-pulse"></i>
+        <span>錶冠</span>
+      </div>
+    </div>
+  </main>
+
+  <!-- Interactive Game Controls -->
+  <footer class="w-full max-w-md glass-panel rounded-2xl p-3 mt-2 space-y-2.5">
+    <!-- Mode Tabs -->
+    <div class="grid grid-cols-4 gap-1 bg-slate-900/70 p-1 rounded-xl">
+      <button type="button" data-tab="play" class="tab-btn py-1.5 rounded-lg text-[11px] sm:text-xs font-medium bg-amber-500/20 text-amber-300 border border-amber-400/30 transition">
+        上鍊調時
+      </button>
+      <button type="button" data-tab="gears" class="tab-btn py-1.5 rounded-lg text-[11px] sm:text-xs font-medium text-slate-400 hover:text-white transition">
+        齒輪互動
+      </button>
+      <button type="button" data-tab="challenge" class="tab-btn py-1.5 rounded-lg text-[11px] sm:text-xs font-medium text-slate-400 hover:text-white transition">
+        校準挑戰
+      </button>
+      <button type="button" data-tab="style" class="tab-btn py-1.5 rounded-lg text-[11px] sm:text-xs font-medium text-slate-400 hover:text-white transition">
+        機芯設定
+      </button>
+    </div>
+
+    <!-- Tab 1: Wind & Set -->
+    <div id="panel-play" class="tab-panel space-y-2.5">
+      <div class="grid grid-cols-2 gap-2">
+        <button id="btnWind" type="button"
+          class="py-2.5 px-3 rounded-xl bg-gradient-to-b from-amber-500/25 to-amber-600/15 border border-amber-400/40 text-amber-200 text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-95 transition">
+          <i data-lucide="rotate-cw" class="w-4 h-4"></i>
+          <span>手動上鍊 (+8%)</span>
+        </button>
+        <button id="btnCrownMode" type="button"
+          class="py-2.5 px-3 rounded-xl bg-slate-800/80 border border-slate-600/50 text-slate-200 text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-95 transition">
+          <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+          <span id="crownModeLabel">錶冠：上鍊檔</span>
+        </button>
+      </div>
+      <div class="flex items-center justify-between gap-3 text-xs text-slate-300 px-1">
+        <span class="shrink-0 text-slate-400">快轉測試</span>
+        <input id="speedSlider" type="range" min="1" max="120" value="1" class="w-full" />
+        <span id="speedLabel" class="font-mono-tech w-12 text-right text-amber-300">1x</span>
+      </div>
+      <p class="text-[11px] text-slate-400 text-center">
+        提示：直接<strong class="text-amber-300">拖曳轉動任意齒輪</strong>可連動整組機芯，或在右側錶冠上下滑動。
+      </p>
+    </div>
+
+    <!-- Tab: Gear Lab & Interactive Mechanics -->
+    <div id="panel-gears" class="tab-panel hidden space-y-2.5">
+      <div class="flex items-center justify-between bg-slate-900/60 rounded-xl px-3 py-2 border border-slate-700/50 gap-2">
+        <div class="min-w-0">
+          <div id="gearLabTitle" class="text-xs font-semibold text-amber-300 truncate">中心輪 Center Wheel (40齒)</div>
+          <div id="gearLabMeta" class="text-[11px] text-slate-400 truncate">傳動比 1.00x • 狀態：正常嚙合</div>
+        </div>
+        <button id="btnTorqueFlow" type="button"
+          class="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-amber-500/20 border border-amber-400/40 text-amber-200 active:scale-95 transition">
+          動力流：開
+        </button>
+      </div>
+      <div class="grid grid-cols-3 gap-1.5">
+        <button id="btnGearImpulse" type="button"
+          class="py-2 px-2 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[11px] font-semibold active:scale-95 transition">
+          撥動齒輪
+        </button>
+        <button id="btnGearBrake" type="button"
+          class="py-2 px-2 rounded-xl bg-slate-800/80 border border-slate-600/50 text-slate-200 text-[11px] font-semibold active:scale-95 transition">
+          掣停鎖定
+        </button>
+        <button id="btnGearToggleMount" type="button"
+          class="py-2 px-2 rounded-xl bg-rose-500/15 border border-rose-400/35 text-rose-200 text-[11px] font-semibold active:scale-95 transition">
+          拆下齒輪
+        </button>
+      </div>
+      <p class="text-[11px] text-slate-400 text-center">
+        點選錶面任意齒輪後可<strong class="text-amber-300">手指轉動、掣停或拆裝</strong>，觀察傳動鏈中斷與恢復。
+      </p>
+    </div>
+
+    <!-- Tab 2: Watchmaker Regulation Challenge -->
+    <div id="panel-challenge" class="tab-panel hidden space-y-2.5">
+      <div class="flex items-center justify-between bg-slate-900/60 rounded-xl px-3 py-2 border border-slate-700/50">
+        <div>
+          <div class="text-[11px] text-slate-400">天文台認證目標：日差 ±1.0 s/d 內</div>
+          <div id="challengeStatus" class="text-xs font-semibold text-amber-300 mt-0.5">點擊「開始新校準」產生機芯誤差</div>
+        </div>
+        <div class="text-right">
+          <div class="text-[10px] text-slate-400">得分</div>
+          <div id="challengeScore" class="font-mono-tech text-sm font-bold text-emerald-400">0</div>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between gap-2.5 text-xs px-1">
+        <span class="text-slate-400 shrink-0">快慢針微調</span>
+        <input id="regulatorSlider" type="range" min="-30" max="30" step="0.5" value="0" class="w-full" />
+        <span id="regulatorLabel" class="font-mono-tech w-14 text-right text-amber-300">0.0</span>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <button id="btnStartChallenge" type="button"
+          class="py-2 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-semibold active:scale-95 transition">
+          開始新校準
+        </button>
+        <button id="btnSubmitChallenge" type="button"
+          class="py-2 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-200 text-xs font-semibold active:scale-95 transition">
+          送出認證測試
+        </button>
+      </div>
+    </div>
+
+    <!-- Tab 3: Movement Style & Settings -->
+    <div id="panel-style" class="tab-panel hidden space-y-2.5">
+      <div class="grid grid-cols-4 gap-1">
+        <button type="button" data-theme="carbon" class="theme-btn py-1.5 rounded-lg text-[11px] font-medium bg-amber-500/20 border border-amber-400/40 text-amber-200">
+          黑金酒桶
+        </button>
+        <button type="button" data-theme="rosegold" class="theme-btn py-1.5 rounded-lg text-[11px] font-medium bg-slate-800/80 border border-slate-700 text-slate-300">
+          玫瑰金
+        </button>
+        <button type="button" data-theme="steel" class="theme-btn py-1.5 rounded-lg text-xs font-medium bg-slate-800/80 border border-slate-700 text-slate-300">
+          精鋼銀
+        </button>
+        <button type="button" data-theme="titanium" class="theme-btn py-1.5 rounded-lg text-xs font-medium bg-slate-800/80 border border-slate-700 text-slate-300">
+          曜石黑
+        </button>
+      </div>
+      <div class="flex items-center justify-between gap-3 text-xs px-1">
+        <span class="text-slate-400 shrink-0">錶盤透視度</span>
+        <input id="skeletonSlider" type="range" min="0" max="100" value="85" class="w-full" />
+        <span id="skeletonLabel" class="font-mono-tech w-10 text-right text-amber-300">85%</span>
+      </div>
+      <div class="flex items-center justify-between gap-2 text-xs px-1">
+        <span class="text-slate-400">擺輪振頻</span>
+        <div class="flex gap-1.5">
+          <button type="button" data-hz="2.5" class="hz-btn px-2 py-1 rounded-lg bg-slate-800 text-slate-300 border border-slate-700">18,000</button>
+          <button type="button" data-hz="3" class="hz-btn px-2 py-1 rounded-lg bg-slate-800 text-slate-300 border border-slate-700">21,600</button>
+          <button type="button" data-hz="4" class="hz-btn px-2 py-1 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-400/40">28,800</button>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    // =========================================================================
+    //  Calibre B-01 Mechanical Tourbillon Watch Engine
+    // =========================================================================
+    const canvas = document.getElementById('watchCanvas');
+    const ctx = canvas.getContext('2d');
+
+    const THEMES = {
+      carbon: {
+        caseOuter: '#262930',
+        caseInner: '#121418',
+        bezelHighlight: '#474d59',
+        bridge: '#171a21',
+        bridgeStroke: '#2d323e',
+        gearPrimary: '#d89b62',
+        gearSecondary: '#cfd5df',
+        gearTertiary: '#9ca3af',
+        hands: '#e2a872',
+        handEdge: '#5c3818',
+        accent: '#d89b62',
+        strap: '#14161a'
+      },
+      rosegold: {
+        caseOuter: '#d9a173',
+        caseInner: '#8a5836',
+        bezelHighlight: '#f7d5b5',
+        bridge: '#252932',
+        bridgeStroke: '#3d4454',
+        gearPrimary: '#e3b964',
+        gearSecondary: '#c7ccd6',
+        gearTertiary: '#d99b66',
+        hands: '#f3d299',
+        handEdge: '#734b1e',
+        accent: '#e2b857',
+        strap: '#1c1612'
+      },
+      steel: {
+        caseOuter: '#cfd6df',
+        caseInner: '#5d6675',
+        bezelHighlight: '#ffffff',
+        bridge: '#1e2430',
+        bridgeStroke: '#465166',
+        gearPrimary: '#d8b45c',
+        gearSecondary: '#dce2ec',
+        gearTertiary: '#b2bccb',
+        hands: '#f8fafc',
+        handEdge: '#334155',
+        accent: '#93c5fd',
+        strap: '#1a202c'
+      },
+      titanium: {
+        caseOuter: '#475569',
+        caseInner: '#1e293b',
+        bezelHighlight: '#94a3b8',
+        bridge: '#11151d',
+        bridgeStroke: '#334155',
+        gearPrimary: '#e2b857',
+        gearSecondary: '#94a3b8',
+        gearTertiary: '#cbd5e1',
+        hands: '#fbbf24',
+        handEdge: '#451a03',
+        accent: '#fbbf24',
+        strap: '#0f172a'
+      }
+    };
+
+    const state = {
+      theme: 'carbon',
+      skeletonOpacity: 0.85,
+      beatHz: 4,
+      speedMultiplier: 1,
+      powerReserve: 80,
+      crownPulled: false,
+      crownRotation: 0,
+      soundEnabled: false,
+      useLiveTime: true,
+      watchMs: Date.now(),
+      challengeActive: false,
+      intrinsicDriftSecPerDay: 0,
+      regulatorOffsetSecPerDay: 0,
+      score: 0,
+      draggingCrown: false,
+      draggingGearId: null,
+      selectedGearId: 'center',
+      lastPointerAngle: 0,
+      lastPointerY: 0,
+      gearImpulseVel: 0,
+      brakedGears: {},
+      removedGears: {},
+      showTorqueFlow: true,
+      torquePulse: 0,
+      lastTickBeatIndex: -1,
+      escapementAngle: 0,
+      lastFrameTime: performance.now()
+    };
+
+    // =========================================================================
+    //  Web Audio API Mechanical Sound Synthesizer
+    // =========================================================================
+    let audioCtx = null;
+    function ensureAudio() {
+      if (!audioCtx) {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (AudioContext) audioCtx = new AudioContext();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+    }
+
+    function playTickSound(isTick) {
+      if (!state.soundEnabled || !audioCtx) return;
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      const filter = audioCtx.createBiquadFilter();
+
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(isTick ? 2450 : 2100, now);
+      osc.frequency.exponentialRampToValueAtTime(600, now + 0.014);
+
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(isTick ? 2800 : 2300, now);
+      filter.Q.setValueAtTime(4, now);
+
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.018);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.02);
+    }
+
+    function playRatchetClick(pitch = 1) {
+      if (!state.soundEnabled || !audioCtx) return;
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(1400 * pitch, now);
+      osc.frequency.exponentialRampToValueAtTime(420, now + 0.025);
+      gain.gain.setValueAtTime(0.045, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.03);
+    }
+
+    // =========================================================================
+    //  Exact Interlocking Gear Geometry
+    // =========================================================================
+    const MODULE = 2.4;
+    function circleIntersection(x1, y1, r1, x2, y2, r2, pickUpper = true) {
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const d = Math.hypot(dx, dy);
+      const a = (r1 * r1 - r2 * r2 + d * d) / (2 * d);
+      const h = Math.sqrt(Math.max(0, r1 * r1 - a * a));
+      const xm = x1 + (a * dx) / d;
+      const ym = y1 + (a * dy) / d;
+      const rx = -dy * (h / d);
+      const ry = dx * (h / d);
+      const p1 = { x: xm + rx, y: ym + ry };
+      const p2 = { x: xm - rx, y: ym - ry };
+      return pickUpper ? (p1.y < p2.y ? p1 : p2) : (p1.y > p2.y ? p1 : p2);
+    }
+
+    const GEARS = (() => {
+      const tourbPos = { x: 0, y: 98 };
+      const centerPos = { x: 0, y: 0 };
+
+      const zCenter = 40; const rCenter = (MODULE * zCenter) / 2;
+      const zBarrel = 48; const rBarrel = (MODULE * zBarrel) / 2;
+      const zThird = 32;  const rThird  = (MODULE * zThird) / 2;
+      const zFourth = 26; const rFourth = (MODULE * zFourth) / 2;
+      const zTourb = 36;  const rTourb  = (MODULE * zTourb) / 2;
+      const zMotion = 24; const rMotion = (MODULE * zMotion) / 2;
+      const zWinding = 16;   const rWinding   = (MODULE * zWinding) / 2;
+      const zCrownW  = 22;   const rCrownW    = (MODULE * zCrownW) / 2;
+      const zClutch  = 18;   const rClutch    = (MODULE * zClutch) / 2;
+      const zPower   = 22;   const rPower     = (MODULE * zPower) / 2;
+      const zDateDrv = 20;   const rDateDrv   = (MODULE * zDateDrv) / 2;
+      const zHourDrv = 22;   const rHourDrv   = (MODULE * zHourDrv) / 2;
+      const zTourbAux= 20;   const rTourbAux  = (MODULE * zTourbAux) / 2;
+
+      const barrelAngle = (-135 * Math.PI) / 180;
+      const barrelPos = {
+        x: Math.cos(barrelAngle) * (rCenter + rBarrel),
+        y: Math.sin(barrelAngle) * (rCenter + rBarrel)
+      };
+
+      const fourthAngleFromTourb = (-32 * Math.PI) / 180;
+      const fourthPos = {
+        x: tourbPos.x + Math.cos(fourthAngleFromTourb) * (rTourb + rFourth),
+        y: tourbPos.y + Math.sin(fourthAngleFromTourb) * (rTourb + rFourth)
+      };
+
+      const thirdPos = circleIntersection(
+        centerPos.x, centerPos.y, rCenter + rThird,
+        fourthPos.x, fourthPos.y, rThird + rFourth,
+        true
+      );
+
+      const motionAngle = (158 * Math.PI) / 180;
+      const motionPos = {
+        x: Math.cos(motionAngle) * (rCenter + rMotion),
+        y: Math.sin(motionAngle) * (rCenter + rMotion)
+      };
+
+      const hourDrvAngle = (108 * Math.PI) / 180;
+      const hourDrvPos = {
+        x: motionPos.x + Math.cos(hourDrvAngle) * (rMotion + rHourDrv),
+        y: motionPos.y + Math.sin(hourDrvAngle) * (rMotion + rHourDrv)
+      };
+
+      const dateDrvAngle = (120 * Math.PI) / 180;
+      const dateDrvPos = {
+        x: barrelPos.x + Math.cos(dateDrvAngle) * (rBarrel + rDateDrv),
+        y: barrelPos.y + Math.sin(dateDrvAngle) * (rBarrel + rDateDrv)
+      };
+
+      const powerAngle = (-12 * Math.PI) / 180;
+      const powerPos = {
+        x: barrelPos.x + Math.cos(powerAngle) * (rBarrel + rPower),
+        y: barrelPos.y + Math.sin(powerAngle) * (rBarrel + rPower)
+      };
+
+      const tourbAuxAngle = (155 * Math.PI) / 180;
+      const tourbAuxPos = {
+        x: tourbPos.x + Math.cos(tourbAuxAngle) * (rTourb + rTourbAux),
+        y: tourbPos.y + Math.sin(tourbAuxAngle) * (rTourb + rTourbAux)
+      };
+
+      const windingPos = { x: 134, y: 0 };
+      const crownWAngle = (-135 * Math.PI) / 180;
+      const crownWPos = {
+        x: windingPos.x + Math.cos(crownWAngle) * (rWinding + rCrownW),
+        y: windingPos.y + Math.sin(crownWAngle) * (rWinding + rCrownW)
+      };
+
+      const clutchAngle = (135 * Math.PI) / 180;
+      const clutchPos = {
+        x: windingPos.x + Math.cos(clutchAngle) * (rWinding + rClutch),
+        y: windingPos.y + Math.sin(clutchAngle) * (rWinding + rClutch)
+      };
+
+      return {
+        barrel: {
+          id: 'barrel', name: '發條盒 Mainspring Barrel', teeth: zBarrel, r: rBarrel,
+          x: barrelPos.x, y: barrelPos.y, ratioToMinute: -zCenter / zBarrel,
+          role: '儲存 48 小時發條動能並驅動中心輪'
+        },
+        center: {
+          id: 'center', name: '中心輪 Center Wheel', teeth: zCenter, r: rCenter,
+          x: centerPos.x, y: centerPos.y, ratioToMinute: 1,
+          role: '每小時轉 1 圈，直接帶動分針'
+        },
+        third: {
+          id: 'third', name: '三號輪 Third Wheel', teeth: zThird, r: rThird,
+          x: thirdPos.x, y: thirdPos.y, ratioToMinute: -zCenter / zThird,
+          role: '將中心輪扭矩加速傳遞至四號輪'
+        },
+        fourth: {
+          id: 'fourth', name: '四號輪 Fourth Wheel', teeth: zFourth, r: rFourth,
+          x: fourthPos.x, y: fourthPos.y, ratioToMinute: (zCenter / zThird) * (zThird / zFourth),
+          role: '傳動鏈末端，驅動 6 點鐘陀飛輪與秒針'
+        },
+        tourbillon: {
+          id: 'tourbillon', name: '陀飛輪框架 Tourbillon', teeth: zTourb, r: rTourb,
+          x: tourbPos.x, y: tourbPos.y, ratioToMinute: 60,
+          role: '每 60 秒自轉 1 圈，抵消地心引力誤差'
+        },
+        tourbAux: {
+          id: 'tourbAux', name: '陀飛輪行星輪 Planetary Wheel', teeth: zTourbAux, r: rTourbAux,
+          x: tourbAuxPos.x, y: tourbAuxPos.y, ratioToMinute: -60 * (zTourb / zTourbAux),
+          role: '與陀飛輪外齒圈嚙合，平衡框架慣性'
+        },
+        motion: {
+          id: 'motion', name: '分輪傳動 Motion Wheel', teeth: zMotion, r: rMotion,
+          x: motionPos.x, y: motionPos.y, ratioToMinute: -zCenter / zMotion,
+          role: '將分針轉速減速傳遞給時輪系統'
+        },
+        hourDrv: {
+          id: 'hourDrv', name: '時針減速輪 Hour Drive Wheel', teeth: zHourDrv, r: rHourDrv,
+          x: hourDrvPos.x, y: hourDrvPos.y, ratioToMinute: (zCenter / zMotion) * (zMotion / zHourDrv),
+          role: '協同分輪精準減速 12:1 驅動時針'
+        },
+        powerWheel: {
+          id: 'powerWheel', name: '動儲差速輪 Power Indicator', teeth: zPower, r: rPower,
+          x: powerPos.x, y: powerPos.y, ratioToMinute: (zCenter / zBarrel) * (zBarrel / zPower),
+          role: '監測發條盒釋放與上鍊張力變化'
+        },
+        dateDrv: {
+          id: 'dateDrv', name: '輔助過輪 Auxiliary Wheel', teeth: zDateDrv, r: rDateDrv,
+          x: dateDrvPos.x, y: dateDrvPos.y, ratioToMinute: (zCenter / zBarrel) * (zBarrel / zDateDrv),
+          role: '分擔發條盒側向扭矩並減少摩擦'
+        },
+        winding: {
+          id: 'winding', name: '上鍊小鋼輪 Winding Pinion', teeth: zWinding, r: rWinding,
+          x: windingPos.x, y: windingPos.y, ratioToMinute: 0,
+          role: '連接錶冠，手動上鍊或調校指針'
+        },
+        crownWheel: {
+          id: 'crownWheel', name: '上鍊大鋼過輪 Crown Wheel', teeth: zCrownW, r: rCrownW,
+          x: crownWPos.x, y: crownWPos.y, ratioToMinute: 0,
+          role: '將錶冠旋轉扭力傳遞給上鍊系統'
+        },
+        clutch: {
+          id: 'clutch', name: '離合過輪 Clutch Wheel', teeth: zClutch, r: rClutch,
+          x: clutchPos.x, y: clutchPos.y, ratioToMinute: 0,
+          role: '在拉出錶冠調時檔時切換傳動路徑'
+        }
+      };
+    })();
+
+    function getMeshPhase(parentX, parentY, parentAngle, parentTeeth, childX, childY, childTeeth) {
+      const lineAngle = Math.atan2(childY - parentY, childX - parentX);
+      const relParent = lineAngle - parentAngle;
+      const toothPhase = relParent * parentTeeth;
+      return (lineAngle + Math.PI) - (-toothPhase + Math.PI) / childTeeth;
+    }
+
+    // =========================================================================
+    //  Canvas Sizing
+    // =========================================================================
+    let dpr = 1;
+    let cssSize = 360;
+    function resizeCanvas() {
+      const wrap = document.getElementById('canvasWrap');
+      const rect = wrap.getBoundingClientRect();
+      cssSize = Math.min(rect.width, rect.height) || 340;
+      dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      canvas.width = Math.round(cssSize * dpr);
+      canvas.height = Math.round(cssSize * dpr);
+    }
+
+    // =========================================================================
+    //  Gear Train Connectivity & Drawing Helpers
+    // =========================================================================
+    function isTrainConnected(gearId) {
+      if (state.removedGears[gearId]) return false;
+      if (gearId === 'barrel') return true;
+      if (gearId === 'powerWheel' || gearId === 'dateDrv') return !state.removedGears.barrel;
+      if (gearId === 'center') return !state.removedGears.barrel && !state.removedGears.center;
+      if (gearId === 'motion') return isTrainConnected('center') && !state.removedGears.motion;
+      if (gearId === 'hourDrv') return isTrainConnected('motion') && !state.removedGears.hourDrv;
+      if (gearId === 'third') return isTrainConnected('center') && !state.removedGears.third;
+      if (gearId === 'fourth') return isTrainConnected('third') && !state.removedGears.fourth;
+      if (gearId === 'tourbillon') return isTrainConnected('fourth') && !state.removedGears.tourbillon;
+      if (gearId === 'tourbAux') return isTrainConnected('tourbillon') && !state.removedGears.tourbAux;
+      if (gearId === 'winding') return !state.removedGears.winding;
+      if (gearId === 'crownWheel' || gearId === 'clutch') return !state.removedGears.winding && !state.removedGears[gearId];
+      return true;
+    }
+
+    function isAnyGoingTrainBraked() {
+      return !!(
+        state.brakedGears.barrel || state.brakedGears.center ||
+        state.brakedGears.third || state.brakedGears.fourth ||
+        state.brakedGears.tourbillon || state.brakedGears.tourbAux ||
+        state.brakedGears.powerWheel || state.brakedGears.dateDrv ||
+        state.brakedGears.motion || state.brakedGears.hourDrv
+      );
+    }
+
+    function drawRemovedGearSlot(g, theme) {
+      ctx.save();
+      ctx.translate(g.x, g.y);
+      ctx.beginPath();
+      ctx.setLineDash([4, 4]);
+      ctx.arc(0, 0, g.r, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(248, 113, 113, 0.7)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Empty jewel post
+      ctx.beginPath();
+      ctx.arc(0, 0, 6, 0, Math.PI * 2);
+      ctx.fillStyle = '#334155';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(0, 0, 3, 0, Math.PI * 2);
+      ctx.fillStyle = '#d91b5c';
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(248, 113, 113, 0.9)';
+      ctx.font = '600 8px "Inter", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('點擊裝回', 0, g.r + 12);
+      ctx.restore();
+    }
+
+    function drawGearHighlight(g, isBraked) {
+      ctx.save();
+      ctx.translate(g.x, g.y);
+      ctx.beginPath();
+      ctx.arc(0, 0, g.r + 7, 0, Math.PI * 2);
+      ctx.strokeStyle = isBraked ? 'rgba(244, 63, 94, 0.9)' : 'rgba(251, 191, 36, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash(isBraked ? [3, 3] : [8, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    function drawTorqueArc(g1, g2, active) {
+      if (!active) return;
+      const dx = g2.x - g1.x;
+      const dy = g2.y - g1.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 1) return;
+      const mx = g1.x + (dx * g1.r) / (g1.r + g2.r);
+      const my = g1.y + (dy * g1.r) / (g1.r + g2.r);
+
+      ctx.save();
+      const pulse = 0.5 + 0.5 * Math.sin(state.torquePulse * 6);
+      ctx.beginPath();
+      ctx.arc(mx, my, 4 + pulse * 2.5, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(251, 191, 36, ${0.35 + pulse * 0.45})`;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawSpurGear(x, y, r, teeth, angle, color, spokeCount = 5, hasRuby = true, isBarrel = false) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+
+      const addendum = MODULE * 0.85;
+      const dedendum = MODULE * 1.05;
+      const outerR = r + addendum;
+      const rootR = r - dedendum;
+      const step = (Math.PI * 2) / teeth;
+
+      ctx.shadowColor = 'rgba(0,0,0,0.45)';
+      ctx.shadowBlur = 4;
+      ctx.shadowOffsetY = 2;
+
+      ctx.beginPath();
+      for (let i = 0; i < teeth; i++) {
+        const a0 = i * step;
+        const a1 = a0 + step * 0.22;
+        const a2 = a0 + step * 0.34;
+        const a3 = a0 + step * 0.66;
+        const a4 = a0 + step * 0.78;
+        if (i === 0) ctx.moveTo(Math.cos(a0) * rootR, Math.sin(a0) * rootR);
+        else ctx.lineTo(Math.cos(a0) * rootR, Math.sin(a0) * rootR);
+        ctx.lineTo(Math.cos(a1) * rootR, Math.sin(a1) * rootR);
+        ctx.lineTo(Math.cos(a2) * outerR, Math.sin(a2) * outerR);
+        ctx.lineTo(Math.cos(a3) * outerR, Math.sin(a3) * outerR);
+        ctx.lineTo(Math.cos(a4) * rootR, Math.sin(a4) * rootR);
+      }
+      ctx.closePath();
+
+      const grad = ctx.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.1, 0, 0, outerR);
+      grad.addColorStop(0, '#fff4d2');
+      grad.addColorStop(0.35, color);
+      grad.addColorStop(1, '#5a4620');
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      ctx.shadowColor = 'transparent';
+      ctx.lineWidth = 0.8;
+      ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+      ctx.stroke();
+
+      if (isBarrel) {
+        const innerR = rootR * 0.78;
+        ctx.beginPath();
+        ctx.arc(0, 0, innerR, 0, Math.PI * 2);
+        ctx.fillStyle = '#141821';
+        ctx.fill();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        const turns = 3.5 + (state.powerReserve / 100) * 3.5;
+        ctx.beginPath();
+        const maxSteps = 90;
+        for (let i = 0; i <= maxSteps; i++) {
+          const t = i / maxSteps;
+          const ang = t * turns * Math.PI * 2;
+          const rad = 8 + t * (innerR - 11);
+          const px = Math.cos(ang) * rad;
+          const py = Math.sin(ang) * rad;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.strokeStyle = '#60a5fa';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+      } else {
+        const rimInner = rootR * 0.74;
+        const hubR = Math.max(8, rootR * 0.28);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(0, 0, rimInner, 0, Math.PI * 2);
+        ctx.fillStyle = '#141821';
+        ctx.fill();
+        ctx.restore();
+
+        ctx.fillStyle = grad;
+        for (let s = 0; s < spokeCount; s++) {
+          const sa = (s * Math.PI * 2) / spokeCount;
+          ctx.save();
+          ctx.rotate(sa);
+          ctx.beginPath();
+          ctx.roundRect(hubR - 2, -2.5, rimInner - hubR + 3, 5, 1.5);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+          ctx.lineWidth = 0.6;
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        ctx.beginPath();
+        ctx.arc(0, 0, hubR, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
+
+      if (hasRuby) {
+        ctx.beginPath();
+        ctx.arc(0, 0, 4.2, 0, Math.PI * 2);
+        ctx.fillStyle = '#d91b5c';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(-1.2, -1.2, 1.3, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,255,255,0.8)';
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+
+    function drawTourbillon(x, y, r, cageAngle, balanceAngle, theme) {
+      ctx.save();
+      ctx.translate(x, y);
+
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 6, 0, Math.PI * 2);
+      ctx.fillStyle = '#090b10';
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = theme.bridgeStroke;
+      ctx.stroke();
+
+      drawSpurGear(0, 0, r, GEARS.tourbillon.teeth, cageAngle, theme.gearSecondary, 3, false, false);
+
+      ctx.save();
+      ctx.rotate(cageAngle);
+
+      // Escape wheel
+      ctx.save();
+      ctx.translate(18, -8);
+      ctx.rotate(state.escapementAngle);
+      ctx.beginPath();
+      const escTeeth = 15;
+      for (let i = 0; i < escTeeth; i++) {
+        const a = (i * Math.PI * 2) / escTeeth;
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(a) * 11, Math.sin(a) * 11);
+        ctx.lineTo(Math.cos(a + 0.16) * 13.5, Math.sin(a + 0.16) * 13.5);
+      }
+      ctx.strokeStyle = theme.gearPrimary;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, 3, 0, Math.PI * 2);
+      ctx.fillStyle = '#d91b5c';
+      ctx.fill();
+      ctx.restore();
+
+      // Balance Wheel
+      ctx.save();
+      ctx.rotate(balanceAngle);
+      const balR = r * 0.68;
+
+      ctx.beginPath();
+      ctx.arc(0, 0, balR, 0, Math.PI * 2);
+      ctx.strokeStyle = theme.gearPrimary;
+      ctx.lineWidth = 3.2;
+      ctx.stroke();
+
+      for (let i = 0; i < 8; i++) {
+        const sa = (i * Math.PI) / 4;
+        ctx.beginPath();
+        ctx.arc(Math.cos(sa) * (balR + 1.5), Math.sin(sa) * (balR + 1.5), 1.4, 0, Math.PI * 2);
+        ctx.fillStyle = '#fef3c7';
+        ctx.fill();
+      }
+
+      ctx.beginPath();
+      ctx.moveTo(-balR, 0);
+      ctx.lineTo(balR, 0);
+      ctx.moveTo(0, -balR);
+      ctx.lineTo(0, balR);
+      ctx.strokeStyle = theme.gearPrimary;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.restore();
+
+      // Breathing Hairspring
+      ctx.save();
+      const breathe = 1 + Math.sin(balanceAngle) * 0.08;
+      ctx.beginPath();
+      const springTurns = 4.2;
+      for (let i = 0; i <= 70; i++) {
+        const t = i / 70;
+        const ang = t * springTurns * Math.PI * 2 + balanceAngle * 0.35;
+        const rad = (2.5 + t * (balR * 0.52)) * breathe;
+        const px = Math.cos(ang) * rad;
+        const py = Math.sin(ang) * rad;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.strokeStyle = '#60a5fa';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+      ctx.restore();
+
+      // Upper Cage Bridge (3 arms)
+      for (let i = 0; i < 3; i++) {
+        ctx.save();
+        ctx.rotate((i * Math.PI * 2) / 3);
+        ctx.beginPath();
+        ctx.moveTo(4, -2);
+        ctx.lineTo(r * 0.85, -1.2);
+        ctx.lineTo(r * 0.85, 1.2);
+        ctx.lineTo(4, 2);
+        ctx.closePath();
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fill();
+        ctx.restore();
+      }
+
+      ctx.beginPath();
+      ctx.arc(0, 0, 7, 0, Math.PI * 2);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#d91b5c';
+      ctx.fill();
+
+      // Seconds indicator hand mounted on Tourbillon Cage
+      ctx.beginPath();
+      ctx.moveTo(0, 8);
+      ctx.lineTo(-1.8, -r + 4);
+      ctx.lineTo(0, -r - 4);
+      ctx.lineTo(1.8, -r + 4);
+      ctx.closePath();
+      ctx.fillStyle = '#60a5fa';
+      ctx.fill();
+
+      ctx.restore();
+      ctx.restore();
+    }
+
+    function drawHand(angle, length, width, tail, color, edgeColor, isMinute = false) {
+      ctx.save();
+      ctx.rotate(angle);
+      ctx.shadowColor = 'rgba(0,0,0,0.65)';
+      ctx.shadowBlur = 6;
+      ctx.shadowOffsetY = 3;
+
+      // Outer skeletonized frame
+      ctx.beginPath();
+      ctx.moveTo(-width * 0.7, tail);
+      ctx.lineTo(-width * 1.05, -length * 0.12);
+      ctx.lineTo(-width * 0.72, -length * 0.86);
+      ctx.lineTo(0, -length);
+      ctx.lineTo(width * 0.72, -length * 0.86);
+      ctx.lineTo(width * 1.05, -length * 0.12);
+      ctx.lineTo(width * 0.7, tail);
+      ctx.closePath();
+
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.shadowColor = 'transparent';
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = edgeColor;
+      ctx.stroke();
+
+      // Open-worked inner cutout
+      ctx.beginPath();
+      ctx.roundRect(-width * 0.42, -length * 0.66, width * 0.84, length * 0.52, 2);
+      ctx.fillStyle = '#0d1016';
+      ctx.fill();
+
+      // Luminous Super-LumiNova tip
+      ctx.beginPath();
+      ctx.roundRect(-width * 0.48, -length * 0.88, width * 0.96, length * 0.2, 2);
+      ctx.fillStyle = '#e2f8e9';
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    function drawSecondHand(angle, theme) {
+      ctx.save();
+      ctx.rotate(angle);
+      ctx.shadowColor = 'rgba(0,0,0,0.45)';
+      ctx.shadowBlur = 4;
+      ctx.shadowOffsetY = 2;
+
+      // Sleek sweeping center second hand with counterweight ring
+      ctx.beginPath();
+      ctx.moveTo(-1.3, 34);
+      ctx.lineTo(-0.8, -162);
+      ctx.lineTo(0, -172);
+      ctx.lineTo(0.8, -162);
+      ctx.lineTo(1.3, 34);
+      ctx.closePath();
+      ctx.fillStyle = '#ef4444';
+      ctx.fill();
+
+      // Counterweight circle
+      ctx.beginPath();
+      ctx.arc(0, 26, 4.8, 0, Math.PI * 2);
+      ctx.fillStyle = '#ef4444';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(0, 26, 2.2, 0, Math.PI * 2);
+      ctx.fillStyle = theme.accent;
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    // =========================================================================
+    //  Main Render Loop
+    // =========================================================================
+    function render(now) {
+      const dt = Math.min((now - state.lastFrameTime) / 1000, 0.1);
+      state.lastFrameTime = now;
+
+      const theme = THEMES[state.theme];
+
+      const trainIntact = isTrainConnected('tourbillon');
+      const braked = isAnyGoingTrainBraked();
+      const isRunning = state.powerReserve > 0 && !state.crownPulled && trainIntact && !braked && !state.draggingGearId;
+
+      if (Math.abs(state.gearImpulseVel) > 0.05) {
+        state.useLiveTime = false;
+        state.watchMs += state.gearImpulseVel * dt * 1000;
+        state.gearImpulseVel *= Math.pow(0.08, dt);
+      } else {
+        state.gearImpulseVel = 0;
+      }
+
+      if (isRunning) {
+        state.torquePulse += dt;
+        if (state.useLiveTime && state.speedMultiplier === 1 && !state.challengeActive && state.gearImpulseVel === 0) {
+          state.watchMs = Date.now();
+        } else {
+          const totalDrift = state.challengeActive
+            ? (state.intrinsicDriftSecPerDay + state.regulatorOffsetSecPerDay)
+            : 0;
+          const rateFactor = 1 + totalDrift / 86400;
+          state.watchMs += dt * 1000 * state.speedMultiplier * rateFactor;
+        }
+        state.powerReserve = Math.max(0, state.powerReserve - dt * 0.04 * Math.min(state.speedMultiplier, 20));
+      }
+
+      const d = new Date(state.watchMs);
+      const ms = d.getMilliseconds();
+      const sec = d.getSeconds() + ms / 1000;
+      const min = d.getMinutes() + sec / 60;
+      const hr = (d.getHours() % 12) + min / 60;
+
+      const beatsPerSec = state.beatHz * 2;
+      const totalSecondsContinuous = state.watchMs / 1000;
+      const currentBeat = Math.floor(totalSecondsContinuous * beatsPerSec);
+      if (isRunning && currentBeat !== state.lastTickBeatIndex) {
+        state.lastTickBeatIndex = currentBeat;
+        state.escapementAngle += (Math.PI * 2) / 15;
+        if (state.speedMultiplier <= 4) {
+          playTickSound(currentBeat % 2 === 0);
+        }
+      }
+
+      const minuteAngle = (min / 60) * Math.PI * 2;
+      const hourAngle = (hr / 12) * Math.PI * 2;
+      const tourbillonAngle = (sec / 60) * Math.PI * 2;
+      const balanceAngle = isRunning
+        ? Math.sin(totalSecondsContinuous * state.beatHz * Math.PI * 2) * (Math.PI * 0.65)
+        : 0;
+
+      const pad = (n) => String(Math.floor(n)).padStart(2, '0');
+      document.getElementById('readoutTime').textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+      const pPct = Math.round(state.powerReserve);
+      document.getElementById('readoutPowerPct').textContent = `${pPct}%`;
+      document.getElementById('powerBar').style.width = `${pPct}%`;
+
+      const netDrift = state.challengeActive ? (state.intrinsicDriftSecPerDay + state.regulatorOffsetSecPerDay) : 0;
+      const accEl = document.getElementById('readoutAccuracy');
+      accEl.textContent = `${netDrift >= 0 ? '+' : ''}${netDrift.toFixed(1)} s/d`;
+      accEl.className = `font-mono-tech text-xs sm:text-sm font-semibold ${
+        Math.abs(netDrift) <= 1.0 ? 'text-emerald-400' : 'text-amber-400'
+      }`;
+
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, cssSize, cssSize);
+
+      const scale = cssSize / 460;
+      ctx.translate(cssSize / 2 - 8 * scale, cssSize / 2);
+      ctx.scale(scale, scale);
+
+      // Helper: Tonneau (barrel-shaped) path
+      function tonneauPath(w, h, bulge = 26, corner = 34) {
+        ctx.beginPath();
+        ctx.moveTo(-w + corner, -h);
+        ctx.quadraticCurveTo(0, -h - 14, w - corner, -h);
+        ctx.quadraticCurveTo(w + bulge, 0, w - corner, h);
+        ctx.quadraticCurveTo(0, h + 14, -w + corner, h);
+        ctx.quadraticCurveTo(-w - bulge, 0, -w + corner, -h);
+        ctx.closePath();
+      }
+
+      // 1. Ribbed Black Rubber Strap & Chamfered Metallic End-Links
+      ctx.save();
+      ctx.fillStyle = theme.strap || '#14161a';
+      ctx.beginPath();
+      ctx.roundRect(-94, -238, 188, 58, 10);
+      ctx.roundRect(-94, 180, 188, 58, 10);
+      ctx.fill();
+      // Strap ribs & recessed stitching groove
+      ctx.strokeStyle = 'rgba(255,255,255,0.065)';
+      ctx.lineWidth = 2;
+      for (let rx = -74; rx <= 74; rx += 11) {
+        ctx.beginPath();
+        ctx.moveTo(rx, -234); ctx.lineTo(rx, -198);
+        ctx.moveTo(rx, 198);  ctx.lineTo(rx, 234);
+        ctx.stroke();
+      }
+      // Polished metallic end-link plates where strap meets case
+      const endLinkGrad = ctx.createLinearGradient(-70, 0, 70, 0);
+      endLinkGrad.addColorStop(0, theme.caseInner);
+      endLinkGrad.addColorStop(0.5, theme.bezelHighlight);
+      endLinkGrad.addColorStop(1, theme.caseInner);
+      ctx.fillStyle = endLinkGrad;
+      ctx.beginPath();
+      ctx.roundRect(-62, -214, 124, 14, 4);
+      ctx.roundRect(-62, 200, 124, 14, 4);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+      ctx.restore();
+
+      // 2. Integrated Flank Armor Crown Guards & Multi-Tiered Luxury Crown
+      const crownX = state.crownPulled ? 214 : 202;
+      ctx.save();
+      // Left & Right sculpted side bumper flanks (matching reference tonneau silhouette)
+      const flankGrad = ctx.createLinearGradient(-206, -120, 206, 120);
+      flankGrad.addColorStop(0, theme.caseOuter);
+      flankGrad.addColorStop(0.5, theme.bezelHighlight);
+      flankGrad.addColorStop(1, theme.caseInner);
+      ctx.fillStyle = flankGrad;
+      ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+      ctx.lineWidth = 1.2;
+
+      // Left flank armor
+      ctx.beginPath();
+      ctx.moveTo(-175, -110);
+      ctx.quadraticCurveTo(-206, 0, -175, 110);
+      ctx.lineTo(-162, 102);
+      ctx.quadraticCurveTo(-188, 0, -162, -102);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Right upper & lower integrated crown-guard armor
+      ctx.beginPath();
+      ctx.moveTo(175, -110);
+      ctx.quadraticCurveTo(196, -65, 198, -28);
+      ctx.lineTo(182, -25);
+      ctx.quadraticCurveTo(180, -65, 162, -102);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(175, 110);
+      ctx.quadraticCurveTo(196, 65, 198, 28);
+      ctx.lineTo(182, 25);
+      ctx.quadraticCurveTo(180, 65, 162, 102);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.translate(crownX, 0);
+      ctx.fillStyle = '#64748b';
+      ctx.fillRect(-26, -5, 26, 10);
+      // Rose-gold crown collar ring
+      ctx.fillStyle = theme.accent;
+      ctx.beginPath();
+      ctx.roundRect(-6, -17, 6, 34, 2);
+      ctx.fill();
+
+      const crownGrad = ctx.createLinearGradient(0, -22, 0, 22);
+      crownGrad.addColorStop(0, '#0b0d12');
+      crownGrad.addColorStop(0.35, theme.bezelHighlight);
+      crownGrad.addColorStop(0.5, '#94a3b8');
+      crownGrad.addColorStop(0.65, theme.bezelHighlight);
+      crownGrad.addColorStop(1, '#0b0d12');
+      ctx.fillStyle = crownGrad;
+      ctx.beginPath();
+      ctx.roundRect(-1, -21, 18, 42, 6);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+      ctx.lineWidth = 1.6;
+      for (let i = -16; i <= 16; i += 5) {
+        const yOff = ((i + (state.crownRotation * 8)) % 32 + 32) % 32 - 16;
+        ctx.beginPath();
+        ctx.moveTo(0, yOff);
+        ctx.lineTo(15, yOff);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 3. Outer Tonneau Case, Brushed Carbon Texture & Multi-Stepped Chamfered Bezel
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.75)';
+      ctx.shadowBlur = 18;
+      ctx.shadowOffsetY = 6;
+      const caseGrad = ctx.createLinearGradient(-195, -210, 195, 210);
+      caseGrad.addColorStop(0, theme.bezelHighlight);
+      caseGrad.addColorStop(0.28, theme.caseOuter);
+      caseGrad.addColorStop(0.7, theme.caseInner);
+      caseGrad.addColorStop(1, '#090b0f');
+
+      tonneauPath(178, 206, 35, 39);
+      ctx.fillStyle = caseGrad;
+      ctx.fill();
+      ctx.restore();
+
+      // Brushed vertical satin sheen + outer bevel highlight
+      ctx.save();
+      tonneauPath(178, 206, 35, 39);
+      ctx.clip();
+      ctx.strokeStyle = 'rgba(255,255,255,0.03)';
+      ctx.lineWidth = 1;
+      for (let bx = -200; bx <= 200; bx += 3) {
+        ctx.beginPath();
+        ctx.moveTo(bx, -220);
+        ctx.lineTo(bx, 220);
+        ctx.stroke();
+      }
+      // Specular diagonal bezel sheen
+      const bezelSheen = ctx.createLinearGradient(-180, -210, 160, 180);
+      bezelSheen.addColorStop(0, 'rgba(255,255,255,0.16)');
+      bezelSheen.addColorStop(0.22, 'rgba(255,255,255,0.02)');
+      bezelSheen.addColorStop(0.5, 'rgba(255,255,255,0)');
+      bezelSheen.addColorStop(0.85, 'rgba(255,255,255,0.06)');
+      ctx.fillStyle = bezelSheen;
+      ctx.fillRect(-220, -220, 440, 440);
+      ctx.restore();
+
+      // Outer & inner stepped bezel chamfer rings
+      tonneauPath(178, 206, 35, 39);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+      ctx.stroke();
+
+      tonneauPath(168, 196, 30, 34);
+      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = 'rgba(0,0,0,0.65)';
+      ctx.stroke();
+
+      // Rose-gold / metallic inner rehaut chamfer lip
+      tonneauPath(158, 186, 25, 30);
+      ctx.fillStyle = '#0e1015';
+      ctx.fill();
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = theme.accent;
+      ctx.stroke();
+
+      // Engraved inner bezel perimeter track
+      tonneauPath(154, 182, 23, 28);
+      ctx.lineWidth = 0.8;
+      ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+      ctx.stroke();
+
+      // 8 Countersunk Spline Bezel Screws with polished collars
+      const bezelScrews = [
+        [-68, -196], [68, -196],
+        [-68, 196],  [68, 196],
+        [-175, -72], [-175, 72],
+        [175, -72],  [175, 72]
+      ];
+      for (const [sx, sy] of bezelScrews) {
+        ctx.save();
+        ctx.translate(sx, sy);
+        // Countersunk well
+        ctx.beginPath();
+        ctx.arc(0, 0, 8.2, 0, Math.PI * 2);
+        ctx.fillStyle = '#07090c';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+
+        // Polished titanium screw head
+        const scGrad = ctx.createLinearGradient(-5, -5, 5, 5);
+        scGrad.addColorStop(0, '#cbd5e1');
+        scGrad.addColorStop(0.5, '#475569');
+        scGrad.addColorStop(1, '#1e293b');
+        ctx.beginPath();
+        ctx.arc(0, 0, 6.2, 0, Math.PI * 2);
+        ctx.fillStyle = scGrad;
+        ctx.fill();
+
+        // 5-point / 3-line star spline slot
+        ctx.strokeStyle = '#090b0f';
+        ctx.lineWidth = 1.4;
+        for (let a = 0; a < 3; a++) {
+          const ang = (a * Math.PI) / 3 + 0.3;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(ang) * -4.2, Math.sin(ang) * -4.2);
+          ctx.lineTo(Math.cos(ang) * 4.2, Math.sin(ang) * 4.2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Clip inside Tonneau Dial Opening
+      ctx.save();
+      tonneauPath(152, 180, 22, 28);
+      ctx.clip();
+      ctx.fillStyle = '#090b0f';
+      ctx.fillRect(-200, -210, 400, 420);
+
+      // Perlage circular graining + diagonal carbon-lattice baseplate
+      ctx.strokeStyle = 'rgba(255,255,255,0.03)';
+      ctx.lineWidth = 1;
+      for (let py = -168; py <= 168; py += 28) {
+        for (let px = -140; px <= 140; px += 28) {
+          ctx.beginPath();
+          ctx.arc(px, py, 13, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+      ctx.strokeStyle = 'rgba(255,255,255,0.045)';
+      ctx.lineWidth = 3.5;
+      for (let d = -260; d <= 260; d += 44) {
+        ctx.beginPath();
+        ctx.moveTo(d, -200); ctx.lineTo(d + 180, 200);
+        ctx.moveTo(d + 180, -200); ctx.lineTo(d, 200);
+        ctx.stroke();
+      }
+
+      // 4. Interlocking Gear Train
+      const aCenter = minuteAngle;
+      const aBarrel = aCenter * GEARS.barrel.ratioToMinute + getMeshPhase(
+        GEARS.center.x, GEARS.center.y, aCenter, GEARS.center.teeth,
+        GEARS.barrel.x, GEARS.barrel.y, GEARS.barrel.teeth
+      );
+      const aThird = aCenter * GEARS.third.ratioToMinute + getMeshPhase(
+        GEARS.center.x, GEARS.center.y, aCenter, GEARS.center.teeth,
+        GEARS.third.x, GEARS.third.y, GEARS.third.teeth
+      );
+      const aFourth = aThird * (-GEARS.third.teeth / GEARS.fourth.teeth) + getMeshPhase(
+        GEARS.third.x, GEARS.third.y, aThird, GEARS.third.teeth,
+        GEARS.fourth.x, GEARS.fourth.y, GEARS.fourth.teeth
+      );
+      const aMotion = aCenter * GEARS.motion.ratioToMinute + getMeshPhase(
+        GEARS.center.x, GEARS.center.y, aCenter, GEARS.center.teeth,
+        GEARS.motion.x, GEARS.motion.y, GEARS.motion.teeth
+      );
+      const aHourDrv = aMotion * (-GEARS.motion.teeth / GEARS.hourDrv.teeth) + getMeshPhase(
+        GEARS.motion.x, GEARS.motion.y, aMotion, GEARS.motion.teeth,
+        GEARS.hourDrv.x, GEARS.hourDrv.y, GEARS.hourDrv.teeth
+      );
+      const aPower = aBarrel * (-GEARS.barrel.teeth / GEARS.powerWheel.teeth) + getMeshPhase(
+        GEARS.barrel.x, GEARS.barrel.y, aBarrel, GEARS.barrel.teeth,
+        GEARS.powerWheel.x, GEARS.powerWheel.y, GEARS.powerWheel.teeth
+      );
+      const aDateDrv = aBarrel * (-GEARS.barrel.teeth / GEARS.dateDrv.teeth) + getMeshPhase(
+        GEARS.barrel.x, GEARS.barrel.y, aBarrel, GEARS.barrel.teeth,
+        GEARS.dateDrv.x, GEARS.dateDrv.y, GEARS.dateDrv.teeth
+      );
+      const aTourbAux = tourbillonAngle * (-GEARS.tourbillon.teeth / GEARS.tourbAux.teeth) + getMeshPhase(
+        GEARS.tourbillon.x, GEARS.tourbillon.y, tourbillonAngle, GEARS.tourbillon.teeth,
+        GEARS.tourbAux.x, GEARS.tourbAux.y, GEARS.tourbAux.teeth
+      );
+      const aWinding = state.crownRotation;
+      const aCrownW = aWinding * (-GEARS.winding.teeth / GEARS.crownWheel.teeth) + getMeshPhase(
+        GEARS.winding.x, GEARS.winding.y, aWinding, GEARS.winding.teeth,
+        GEARS.crownWheel.x, GEARS.crownWheel.y, GEARS.crownWheel.teeth
+      );
+      const aClutch = aWinding * (-GEARS.winding.teeth / GEARS.clutch.teeth) + getMeshPhase(
+        GEARS.winding.x, GEARS.winding.y, aWinding, GEARS.winding.teeth,
+        GEARS.clutch.x, GEARS.clutch.y, GEARS.clutch.teeth
+      );
+
+      const drawGearOrSlot = (g, ang, color, spokes, ruby, isBarrel) => {
+        if (state.removedGears[g.id]) {
+          drawRemovedGearSlot(g, theme);
+        } else {
+          drawSpurGear(g.x, g.y, g.r, g.teeth, ang, color, spokes, ruby, isBarrel);
+          if (state.selectedGearId === g.id || state.brakedGears[g.id]) {
+            drawGearHighlight(g, !!state.brakedGears[g.id]);
+          }
+        }
+      };
+
+      drawGearOrSlot(GEARS.dateDrv, aDateDrv, theme.gearTertiary, 4, true, false);
+      drawGearOrSlot(GEARS.powerWheel, aPower, theme.gearPrimary, 5, true, false);
+      drawGearOrSlot(GEARS.barrel, aBarrel, theme.gearSecondary, 5, true, true);
+      drawGearOrSlot(GEARS.crownWheel, aCrownW, theme.gearTertiary, 5, true, false);
+      drawGearOrSlot(GEARS.clutch, aClutch, theme.gearSecondary, 4, true, false);
+      drawGearOrSlot(GEARS.winding, aWinding, theme.gearSecondary, 4, false, false);
+      drawGearOrSlot(GEARS.hourDrv, aHourDrv, theme.gearSecondary, 4, true, false);
+      drawGearOrSlot(GEARS.motion, aMotion, theme.gearTertiary, 5, true, false);
+      drawGearOrSlot(GEARS.tourbAux, aTourbAux, theme.gearPrimary, 4, true, false);
+      drawGearOrSlot(GEARS.third, aThird, theme.gearPrimary, 5, true, false);
+      drawGearOrSlot(GEARS.fourth, aFourth, theme.gearSecondary, 5, true, false);
+      drawGearOrSlot(GEARS.center, aCenter, theme.gearPrimary, 6, true, false);
+
+      // 5. Tourbillon at 6 o'clock
+      if (state.removedGears.tourbillon) {
+        drawRemovedGearSlot(GEARS.tourbillon, theme);
+      } else {
+        drawTourbillon(GEARS.tourbillon.x, GEARS.tourbillon.y, GEARS.tourbillon.r, tourbillonAngle, balanceAngle, theme);
+        if (state.selectedGearId === 'tourbillon' || state.brakedGears.tourbillon) {
+          drawGearHighlight(GEARS.tourbillon, !!state.brakedGears.tourbillon);
+        }
+      }
+
+      // Torque Flow Mesh Sparks
+      if (state.showTorqueFlow && (isRunning || Math.abs(state.gearImpulseVel) > 0.1 || state.draggingGearId)) {
+        drawTorqueArc(GEARS.barrel, GEARS.center, isTrainConnected('center'));
+        drawTorqueArc(GEARS.barrel, GEARS.powerWheel, isTrainConnected('powerWheel'));
+        drawTorqueArc(GEARS.barrel, GEARS.dateDrv, isTrainConnected('dateDrv'));
+        drawTorqueArc(GEARS.center, GEARS.third, isTrainConnected('third'));
+        drawTorqueArc(GEARS.third, GEARS.fourth, isTrainConnected('fourth'));
+        drawTorqueArc(GEARS.fourth, GEARS.tourbillon, isTrainConnected('tourbillon'));
+        drawTorqueArc(GEARS.tourbillon, GEARS.tourbAux, isTrainConnected('tourbAux'));
+        drawTorqueArc(GEARS.center, GEARS.motion, isTrainConnected('motion'));
+        drawTorqueArc(GEARS.motion, GEARS.hourDrv, isTrainConnected('hourDrv'));
+      }
+
+      // 6. Architectural 3D Skeletonized Bridge Trusses, Gold Chatons & Micro-Screws
+      const bridgeAlpha = 1 - state.skeletonOpacity * 0.45;
+      ctx.save();
+      ctx.globalAlpha = bridgeAlpha;
+
+      // Multi-layered matte-black truss struts with chamfered metallic borders
+      const trusses = [
+        [[-132, -152], [132, 152]],
+        [[132, -152], [-132, 152]],
+        [[-140, -18], [140, -18]],
+        [[0, -172], [0, -56]],
+        [[-96, 12], [-12, 68]],
+        [[96, 12], [18, 68]]
+      ];
+      for (const [[x1, y1], [x2, y2]] of trusses) {
+        // Outer chamfer highlight
+        ctx.strokeStyle = 'rgba(203, 213, 225, 0.22)';
+        ctx.lineWidth = 10;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+        ctx.stroke();
+        // Matte-black bridge body
+        ctx.strokeStyle = theme.bridge;
+        ctx.lineWidth = 7.5;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+        ctx.stroke();
+      }
+
+      // Sculpted V-bridge over Fourth Wheel / Sub-dial
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)';
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.moveTo(GEARS.fourth.x - 24, GEARS.fourth.y - 20);
+      ctx.lineTo(GEARS.fourth.x, GEARS.fourth.y);
+      ctx.lineTo(GEARS.fourth.x + 24, GEARS.fourth.y - 18);
+      ctx.stroke();
+
+      // Gold Chatons (ruby jewel mounts) & Micro-Screws at structural junctions
+      const chatons = [
+        [-42, -52], [44, -48], [-58, 42], [48, 42], [0, -82], [-86, -120], [86, -120]
+      ];
+      for (const [cx, cy] of chatons) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, 5.2, 0, Math.PI * 2);
+        ctx.fillStyle = theme.accent;
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(cx, cy, 3.2, 0, Math.PI * 2);
+        ctx.fillStyle = '#c01858';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(cx - 1, cy - 1, 1, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,255,255,0.8)';
+        ctx.fill();
+      }
+
+      const microScrews = [
+        [-116, -98], [116, -98], [-122, 28], [122, 28], [-38, 146], [38, 146]
+      ];
+      for (const [mx, my] of microScrews) {
+        ctx.beginPath();
+        ctx.arc(mx, my, 3.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#94a3b8';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(mx - 2.2, my - 1.2);
+        ctx.lineTo(mx + 2.2, my + 1.2);
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Rose-gold bezel rings around Barrel & Tourbillon
+      ctx.save();
+      ctx.strokeStyle = theme.accent;
+      ctx.lineWidth = 3.2;
+      if (!state.removedGears.barrel) {
+        ctx.beginPath();
+        ctx.arc(GEARS.barrel.x, GEARS.barrel.y, GEARS.barrel.r + 3, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      if (!state.removedGears.tourbillon) {
+        ctx.beginPath();
+        ctx.arc(GEARS.tourbillon.x, GEARS.tourbillon.y, GEARS.tourbillon.r + 5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      if (!state.removedGears.fourth) {
+        ctx.beginPath();
+        ctx.arc(GEARS.fourth.x, GEARS.fourth.y, GEARS.fourth.r + 3, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Right 3 o'clock Nameplate Bridge & 6 o'clock AUTOMATIC text
+      ctx.save();
+      ctx.fillStyle = '#151820';
+      ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(58, -12, 82, 24, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#e5e7eb';
+      ctx.font = '700 8.5px "Inter", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('CALIBRE B-01', 99, 3);
+
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.85)';
+      ctx.font = '600 7.5px "Inter", sans-serif';
+      ctx.fillText('AUTOMATIC', 0, 168);
+      ctx.restore();
+
+      // 4 Rose-Gold Hex Corner Bolts inside Tonneau Dial
+      const cornerBolts = [[-112, -144], [112, -144], [-112, 144], [112, 144]];
+      for (const [bx, by] of cornerBolts) {
+        ctx.save();
+        ctx.translate(bx, by);
+        ctx.beginPath();
+        ctx.arc(0, 0, 7, 0, Math.PI * 2);
+        ctx.fillStyle = theme.accent;
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(-3.5, 0); ctx.lineTo(3.5, 0);
+        ctx.strokeStyle = '#3b230d';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 7. Tonneau Perimeter Chapter Ticks & Luminous Hour Dots
+      for (let i = 0; i < 60; i++) {
+        const a = (i * Math.PI) / 30 - Math.PI / 2;
+        const cos = Math.cos(a);
+        const sin = Math.sin(a);
+        // Project ray onto tonneau inner boundary (rx=144, ry=170)
+        const rx = 144;
+        const ry = 170;
+        const t = 1 / Math.hypot(cos / rx, sin / ry);
+        const xOut = cos * t;
+        const yOut = sin * t;
+        const isHour = i % 5 === 0;
+        if (isHour) {
+          ctx.beginPath();
+          ctx.arc(xOut * 0.93, yOut * 0.93, 3.6, 0, Math.PI * 2);
+          ctx.fillStyle = '#f8fafc';
+          ctx.fill();
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = theme.accent;
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          ctx.moveTo(xOut * 0.94, yOut * 0.94);
+          ctx.lineTo(xOut * 0.99, yOut * 0.99);
+          ctx.strokeStyle = 'rgba(226, 232, 240, 0.55)';
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+        }
+      }
+
+      // 8. Hour, Minute & Central Second Hands
+      drawHand(hourAngle, 104, 7.5, 22, theme.hands, theme.handEdge, false);
+      drawHand(minuteAngle, 154, 5.5, 26, theme.hands, theme.handEdge, true);
+      drawSecondHand(tourbillonAngle, theme);
+
+      ctx.beginPath();
+      ctx.arc(0, 0, 6.5, 0, Math.PI * 2);
+      ctx.fillStyle = theme.accent;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(0, 0, 2.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#0f172a';
+      ctx.fill();
+
+      // 9. Sapphire Crystal Reflection (clipped to Tonneau)
+      const glassGrad = ctx.createLinearGradient(-160, -190, 80, 90);
+      glassGrad.addColorStop(0, 'rgba(255,255,255,0.13)');
+      glassGrad.addColorStop(0.35, 'rgba(255,255,255,0.025)');
+      glassGrad.addColorStop(0.55, 'rgba(255,255,255,0)');
+      ctx.fillStyle = glassGrad;
+      ctx.fillRect(-190, -200, 380, 400);
+      ctx.restore(); // end tonneau clip
+
+      ctx.restore();
+      requestAnimationFrame(render);
+    }
+
+    // =========================================================================
+    //  Canvas Pointer Interaction
+    // =========================================================================
+    function getLogicalCoords(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      const scale = rect.width / 460;
+      const lx = (clientX - rect.left - (rect.width / 2 - 8 * scale)) / scale;
+      const ly = (clientY - rect.top - rect.height / 2) / scale;
+      return { x: lx, y: ly };
+    }
+
+    let toastTimer = null;
+    function showGearToast(text) {
+      const el = document.getElementById('gearToast');
+      document.getElementById('gearToastText').textContent = text;
+      el.classList.remove('opacity-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('opacity-0'), 2800);
+    }
+
+    function updateGearLabUI() {
+      const g = GEARS[state.selectedGearId] || GEARS.center;
+      const isRemoved = !!state.removedGears[g.id];
+      const isBraked = !!state.brakedGears[g.id];
+      const connected = isTrainConnected(g.id);
+      document.getElementById('gearLabTitle').textContent = `${g.name} (${g.teeth}齒)`;
+      let statusStr = isRemoved ? '已拆下 (傳動中斷)' : isBraked ? '掣停鎖定中' : connected ? '正常嚙合運作' : '無動力 (上游斷開)';
+      const ratioStr = g.ratioToMinute === 0 ? '手動上鍊' : `${Math.abs(g.ratioToMinute).toFixed(2)}x`;
+      document.getElementById('gearLabMeta').textContent = `傳動比 ${ratioStr} • ${statusStr}`;
+
+      const brakeBtn = document.getElementById('btnGearBrake');
+      brakeBtn.textContent = isBraked ? '釋放掣停' : '掣停鎖定';
+      brakeBtn.className = isBraked
+        ? 'py-2 px-2 rounded-xl bg-rose-500/25 border border-rose-400/50 text-rose-200 text-[11px] font-semibold active:scale-95 transition'
+        : 'py-2 px-2 rounded-xl bg-slate-800/80 border border-slate-600/50 text-slate-200 text-[11px] font-semibold active:scale-95 transition';
+
+      const mountBtn = document.getElementById('btnGearToggleMount');
+      mountBtn.textContent = isRemoved ? '裝回齒輪' : '拆下齒輪';
+      mountBtn.className = isRemoved
+        ? 'py-2 px-2 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[11px] font-semibold active:scale-95 transition'
+        : 'py-2 px-2 rounded-xl bg-rose-500/15 border border-rose-400/35 text-rose-200 text-[11px] font-semibold active:scale-95 transition';
+    }
+
+    canvas.addEventListener('pointerdown', (e) => {
+      ensureAudio();
+      const pt = getLogicalCoords(e.clientX, e.clientY);
+
+      if (pt.x > 175 && Math.abs(pt.y) < 48) {
+        state.draggingCrown = true;
+        state.lastPointerY = e.clientY;
+        canvas.setPointerCapture(e.pointerId);
+        return;
+      }
+
+      let hit = null;
+      let minDist = Infinity;
+      for (const g of Object.values(GEARS)) {
+        const dist = Math.hypot(pt.x - g.x, pt.y - g.y);
+        if (dist <= g.r + 10 && dist < minDist) {
+          minDist = dist;
+          hit = g;
+        }
+      }
+      if (hit) {
+        state.selectedGearId = hit.id;
+        // If gear was removed, tapping its slot snaps it back into mesh!
+        if (state.removedGears[hit.id]) {
+          delete state.removedGears[hit.id];
+          playRatchetClick(1.45);
+          showGearToast(`已裝回 ${hit.name}，傳動鏈恢復！`);
+          updateGearLabUI();
+          return;
+        }
+        state.draggingGearId = hit.id;
+        state.lastPointerAngle = Math.atan2(pt.y - hit.y, pt.x - hit.x);
+        state.lastPointerY = e.clientY;
+        canvas.setPointerCapture(e.pointerId);
+        playRatchetClick(1.15);
+        showGearToast(`${hit.name} (${hit.teeth}齒) — 滑動旋轉可連動`);
+        updateGearLabUI();
+      }
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (state.draggingCrown) {
+        const dy = e.clientY - state.lastPointerY;
+        state.lastPointerY = e.clientY;
+        if (Math.abs(dy) < 1) return;
+
+        state.crownRotation += dy * 0.08;
+        if (!state.crownPulled) {
+          if (state.powerReserve < 100) {
+            state.powerReserve = Math.min(100, state.powerReserve + Math.abs(dy) * 0.25);
+            if (Math.random() < 0.45) playRatchetClick(0.95);
+          }
+        } else {
+          state.useLiveTime = false;
+          state.watchMs += -dy * 15000;
+          if (Math.random() < 0.35) playRatchetClick(1.3);
+        }
+        return;
+      }
+
+      if (state.draggingGearId) {
+        const g = GEARS[state.draggingGearId];
+        if (!g || state.brakedGears[g.id] || state.removedGears[g.id]) return;
+        const pt = getLogicalCoords(e.clientX, e.clientY);
+        const curAngle = Math.atan2(pt.y - g.y, pt.x - g.x);
+        let dAngle = curAngle - state.lastPointerAngle;
+        if (dAngle > Math.PI) dAngle -= Math.PI * 2;
+        if (dAngle < -Math.PI) dAngle += Math.PI * 2;
+        state.lastPointerAngle = curAngle;
+
+        if (Math.abs(dAngle) < 0.002) return;
+
+        if (g.id === 'winding' || g.id === 'crownWheel' || g.id === 'clutch') {
+          const mul = g.id === 'winding' ? 1 : -(GEARS[g.id].teeth / GEARS.winding.teeth);
+          state.crownRotation += dAngle * mul;
+          if (!state.crownPulled) {
+            state.powerReserve = Math.min(100, state.powerReserve + Math.abs(dAngle) * 5);
+            if (Math.random() < 0.4) playRatchetClick(1.0);
+          } else {
+            state.useLiveTime = false;
+            state.watchMs += dAngle * mul * 180000;
+            if (Math.random() < 0.35) playRatchetClick(1.3);
+          }
+        } else if (g.id === 'barrel') {
+          // Turning barrel winds or scrubs time
+          if (dAngle > 0) {
+            state.powerReserve = Math.min(100, state.powerReserve + dAngle * 6);
+          }
+          state.useLiveTime = false;
+          const minuteTurns = dAngle / (Math.PI * 2 * g.ratioToMinute);
+          state.watchMs += minuteTurns * 3600000;
+          if (Math.random() < 0.35) playRatchetClick(0.9);
+        } else {
+          // Scrub interlocked gear train
+          state.useLiveTime = false;
+          const minuteTurns = dAngle / (Math.PI * 2 * g.ratioToMinute);
+          state.watchMs += minuteTurns * 3600000;
+          if (Math.random() < 0.35) playRatchetClick(1.25);
+        }
+      }
+    });
+
+    canvas.addEventListener('pointerup', () => {
+      state.draggingCrown = false;
+      state.draggingGearId = null;
+    });
+
+    // Gear Lab Buttons
+    document.getElementById('btnTorqueFlow').addEventListener('click', (e) => {
+      ensureAudio();
+      state.showTorqueFlow = !state.showTorqueFlow;
+      e.currentTarget.textContent = state.showTorqueFlow ? '動力流：開' : '動力流：關';
+      playRatchetClick(1.1);
+    });
+
+    document.getElementById('btnGearImpulse').addEventListener('click', () => {
+      ensureAudio();
+      const g = GEARS[state.selectedGearId] || GEARS.center;
+      if (state.removedGears[g.id] || state.brakedGears[g.id]) {
+        showGearToast(`${g.name} 目前無法轉動，請先釋放或裝回`);
+        return;
+      }
+      if (g.id === 'winding' || g.id === 'crownWheel' || g.id === 'clutch') {
+        state.powerReserve = Math.min(100, state.powerReserve + 10);
+        state.crownRotation += 2.5;
+        playRatchetClick(1.05);
+        return;
+      }
+      state.gearImpulseVel = g.id === 'tourbillon' ? 45 : 360;
+      playRatchetClick(1.35);
+      showGearToast(`撥動 ${g.name}，帶動全機芯高速連轉！`);
+    });
+
+    document.getElementById('btnGearBrake').addEventListener('click', () => {
+      ensureAudio();
+      const g = GEARS[state.selectedGearId] || GEARS.center;
+      if (state.removedGears[g.id]) return;
+      if (state.brakedGears[g.id]) {
+        delete state.brakedGears[g.id];
+        showGearToast(`已釋放 ${g.name}`);
+      } else {
+        state.brakedGears[g.id] = true;
+        showGearToast(`已掣停 ${g.name}，連鎖齒輪停止運作`);
+      }
+      playRatchetClick(0.8);
+      updateGearLabUI();
+    });
+
+    document.getElementById('btnGearToggleMount').addEventListener('click', () => {
+      ensureAudio();
+      const g = GEARS[state.selectedGearId] || GEARS.center;
+      if (state.removedGears[g.id]) {
+        delete state.removedGears[g.id];
+        playRatchetClick(1.45);
+        showGearToast(`已裝回 ${g.name}`);
+      } else {
+        state.removedGears[g.id] = true;
+        delete state.brakedGears[g.id];
+        playRatchetClick(0.65);
+        showGearToast(`已拆下 ${g.name}，點擊錶面虛線孔位可裝回`);
+      }
+      updateGearLabUI();
+    });
+
+    // =========================================================================
+    //  UI Controls & Game Logic
+    // =========================================================================
+    document.getElementById('btnSound').addEventListener('click', () => {
+      ensureAudio();
+      state.soundEnabled = !state.soundEnabled;
+      const icon = document.getElementById('iconSound');
+      icon.setAttribute('data-lucide', state.soundEnabled ? 'volume-2' : 'volume-x');
+      lucide.createIcons();
+      if (state.soundEnabled) playRatchetClick(1.1);
+    });
+
+    document.getElementById('btnSync').addEventListener('click', () => {
+      ensureAudio();
+      state.useLiveTime = true;
+      state.crownPulled = false;
+      state.speedMultiplier = 1;
+      state.watchMs = Date.now();
+      document.getElementById('speedSlider').value = 1;
+      document.getElementById('speedLabel').textContent = '1x';
+      document.getElementById('crownModeLabel').textContent = '錶冠：上鍊檔';
+      playRatchetClick(1.4);
+      showGearToast('已同步本地現在時間');
+    });
+
+    document.getElementById('btnWind').addEventListener('click', () => {
+      ensureAudio();
+      state.powerReserve = Math.min(100, state.powerReserve + 8);
+      state.crownRotation += 1.2;
+      playRatchetClick(1.0);
+    });
+
+    document.getElementById('btnCrownMode').addEventListener('click', () => {
+      ensureAudio();
+      state.crownPulled = !state.crownPulled;
+      document.getElementById('crownModeLabel').textContent = state.crownPulled ? '錶冠：調時檔 (停秒)' : '錶冠：上鍊檔';
+      playRatchetClick(state.crownPulled ? 1.5 : 0.85);
+      showGearToast(state.crownPulled ? '已拉出錶冠：陀飛輪停秒，滑動錶冠可調時間' : '已推回錶冠：機芯恢復走時');
+    });
+
+    document.getElementById('speedSlider').addEventListener('input', (e) => {
+      const val = Number(e.target.value);
+      state.speedMultiplier = val;
+      if (val > 1) state.useLiveTime = false;
+      document.getElementById('speedLabel').textContent = `${val}x`;
+    });
+
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.tab;
+        document.querySelectorAll('.tab-btn').forEach((b) => {
+          b.className = 'tab-btn py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition';
+        });
+        btn.className = 'tab-btn py-1.5 rounded-lg text-xs font-medium bg-amber-500/20 text-amber-300 border border-amber-400/30 transition';
+        document.querySelectorAll('.tab-panel').forEach((p) => p.classList.add('hidden'));
+        document.getElementById(`panel-${target}`).classList.remove('hidden');
+      });
+    });
+
+    document.getElementById('btnStartChallenge').addEventListener('click', () => {
+      ensureAudio();
+      state.challengeActive = true;
+      state.useLiveTime = false;
+      const sign = Math.random() < 0.5 ? -1 : 1;
+      state.intrinsicDriftSecPerDay = sign * (6 + Math.round(Math.random() * 18));
+      state.regulatorOffsetSecPerDay = 0;
+      document.getElementById('regulatorSlider').value = 0;
+      document.getElementById('regulatorLabel').textContent = '0.0';
+      document.getElementById('challengeStatus').textContent = '請調整快慢針，將日差收斂至 ±1.0 s/d 內！';
+      playRatchetClick(1.25);
+    });
+
+    document.getElementById('regulatorSlider').addEventListener('input', (e) => {
+      const val = Number(e.target.value);
+      state.regulatorOffsetSecPerDay = val;
+      document.getElementById('regulatorLabel').textContent = `${val >= 0 ? '+' : ''}${val.toFixed(1)}`;
+    });
+
+    document.getElementById('btnSubmitChallenge').addEventListener('click', () => {
+      ensureAudio();
+      if (!state.challengeActive) {
+        document.getElementById('challengeStatus').textContent = '請先點擊「開始新校準」';
+        return;
+      }
+      const net = Math.abs(state.intrinsicDriftSecPerDay + state.regulatorOffsetSecPerDay);
+      if (net <= 1.0) {
+        const pts = Math.round((1.5 - net) * 100);
+        state.score += pts;
+        document.getElementById('challengeScore').textContent = state.score;
+        document.getElementById('challengeStatus').textContent = `通過天文台認證！誤差僅 ${net.toFixed(1)} s/d (+${pts}分)`;
+        playRatchetClick(1.6);
+      } else {
+        document.getElementById('challengeStatus').textContent = `誤差仍達 ${net.toFixed(1)} s/d，需在 ±1.0 s/d 內`;
+        playRatchetClick(0.7);
+      }
+    });
+
+    document.querySelectorAll('.theme-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.theme = btn.dataset.theme;
+        document.querySelectorAll('.theme-btn').forEach((b) => {
+          b.className = 'theme-btn py-1.5 rounded-lg text-xs font-medium bg-slate-800/80 border border-slate-700 text-slate-300';
+        });
+        btn.className = 'theme-btn py-1.5 rounded-lg text-xs font-medium bg-amber-500/20 border border-amber-400/40 text-amber-200';
+      });
+    });
+
+    document.getElementById('skeletonSlider').addEventListener('input', (e) => {
+      const v = Number(e.target.value);
+      state.skeletonOpacity = v / 100;
+      document.getElementById('skeletonLabel').textContent = `${v}%`;
+    });
+
+    document.querySelectorAll('.hz-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.beatHz = Number(btn.dataset.hz);
+        const vph = Math.round(state.beatHz * 7200).toLocaleString();
+        document.getElementById('statusSubtitle').textContent = `即時機械連動機芯 • ${vph} vph`;
+        document.querySelectorAll('.hz-btn').forEach((b) => {
+          b.className = 'hz-btn px-2 py-1 rounded-lg bg-slate-800 text-slate-300 border border-slate-700';
+        });
+        btn.className = 'hz-btn px-2 py-1 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-400/40';
+      });
+    });
+
+    window.addEventListener('resize', resizeCanvas);
+    window.onload = () => {
+      lucide.createIcons();
+      resizeCanvas();
+      updateGearLabUI();
+      requestAnimationFrame(render);
+    };
+  </script>
+</body>
+</html>
