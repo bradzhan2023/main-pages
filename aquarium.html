@@ -201,7 +201,7 @@
  <button class="btn btn-icon-mini" id="btn-fullscreen" title="切換全螢幕與隱藏介面">⛶ 全螢幕</button>
  </div>
  </div>
- <div class="hint-pill hud-collapsible" id="hint-text">長按冒泡吸引魚群繞圈嬉戲・柔緩水草律動・夜間螢光花紋與鰭脈・雙指縮放</div>
+ <div class="hint-pill hud-collapsible" id="hint-text">火焰神仙魚・動態海葵・橘紅高挑水草・中央白沙通道與羅馬柱氣泡・雙指縮放</div>
  <div class="bottom-controls hud-collapsible">
  <button class="btn active" id="btn-camera">📷 AR 相機</button>
  <button class="btn" id="btn-mode">🌓 自動日夜</button>
@@ -681,13 +681,38 @@
  return FLOOR_BASE_Y + rSq * 0.08;
  }
 
- // 3A. Dense River Stones, Coral Rocks & Colored Aquarium Gravel (120 pieces)
+ // 3A-0. Central Fine White Sand Channel (中央明亮細白沙丘走道)
+ const sandGeo = new THREE.CircleGeometry(2.38, 48);
+ sandGeo.rotateX(-Math.PI / 2);
+ const sandPos = sandGeo.attributes.position;
+ for (let i = 0; i < sandPos.count; i++) {
+ const sx = sandPos.getX(i);
+ const sz = sandPos.getZ(i);
+ const rSq = sx * sx + sz * sz;
+ // Gentle ripple dune contour along the central viewing channel
+ const dune = Math.sin(sx * 4.5 + sz * 2.2) * 0.012;
+ sandPos.setY(i, FLOOR_BASE_Y + rSq * 0.08 + dune - 0.012);
+ }
+ sandGeo.computeVertexNormals();
+ const sandMat = new THREE.MeshStandardMaterial({
+ color: 0xeee9df,
+ roughness: 0.92,
+ metalness: 0.02
+ });
+ const sandFloor = new THREE.Mesh(sandGeo, sandMat);
+ seabedGroup.add(sandFloor);
+
+ // 3A. Dense River Stones, Coral Rocks & Colored Aquarium Gravel (framing both sides of the central white sand path)
  const pebbleColors = [0x8291a1, 0x9aa8b8, 0xc2b29e, 0x6b7c8f, 0x92a89c, 0xd1c2ad, 0xb8a389];
  for (let i = 0; i < 120; i++) {
- const r = Math.random() * 2.4;
- const theta = Math.random() * Math.PI * 2;
- const x = Math.cos(theta) * r;
- const z = Math.sin(theta) * r;
+ let r = Math.random() * 2.4;
+ let theta = Math.random() * Math.PI * 2;
+ let x = Math.cos(theta) * r;
+ let z = Math.sin(theta) * r;
+ // Keep a clean breathing white-sand pathway down the front-center
+ if (Math.abs(x) < 0.48 && z > -0.55 && z < 1.85) {
+ x = (x >= 0 ? 1 : -1) * (0.55 + Math.random() * 0.95);
+ }
  const y = getFloorY(x, z);
  const pSize = 0.065 + Math.random() * 0.145;
  const pGeo = new THREE.IcosahedronGeometry(pSize, 1);
@@ -1239,6 +1264,77 @@
  clamMesh.rotation.y = -0.45;
  seabedGroup.add(clamMesh);
 
+ // 3I. Swaying Sea Anemones (動態觸手奶嘴海葵與紫紅橘心海葵)
+ const anemones = [];
+ function createAnemone(baseHex, tentacleHex, tipHex, glowHex, scale = 1.0, tentCount = 28) {
+ const grp = new THREE.Group();
+ const baseMat = new THREE.MeshStandardMaterial({ color: baseHex, roughness: 0.65 });
+ const baseMesh = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), baseMat);
+ baseMesh.scale.set(1.15, 0.55, 1.15);
+ grp.add(baseMesh);
+
+ const tentMat = new THREE.MeshStandardMaterial({
+ color: tentacleHex,
+ roughness: 0.35,
+ emissive: new THREE.Color(glowHex),
+ emissiveIntensity: 0.0
+ });
+ const tipMat = new THREE.MeshStandardMaterial({
+ color: tipHex,
+ roughness: 0.25,
+ emissive: new THREE.Color(tipHex),
+ emissiveIntensity: 0.0
+ });
+ nightGlowProps.push({ mat: tentMat, strength: 0.45 });
+ nightGlowProps.push({ mat: tipMat, strength: 1.45 });
+
+ const tentacles = [];
+ const stemGeo = new THREE.CylinderGeometry(0.0085, 0.014, 0.22, 6);
+ stemGeo.translate(0, 0.11, 0);
+ const tipGeo = new THREE.SphereGeometry(0.014, 8, 8);
+
+ for (let i = 0; i < tentCount; i++) {
+ const ring = i < 10 ? 0 : (i < 20 ? 1 : 2);
+ const ang = (i / (ring === 0 ? 10 : (ring === 1 ? 10 : Math.max(1, tentCount - 20)))) * Math.PI * 2 + ring * 0.4;
+ const rad = 0.025 + ring * 0.032;
+ const tilt = 0.25 + ring * 0.28 + Math.random() * 0.18;
+
+ const pivot = new THREE.Group();
+ pivot.position.set(Math.cos(ang) * rad, 0.04, Math.sin(ang) * rad);
+ pivot.rotation.y = ang;
+ pivot.rotation.z = tilt;
+
+ const stem = new THREE.Mesh(stemGeo, tentMat);
+ const lenScale = 0.78 + Math.random() * 0.45;
+ stem.scale.set(1, lenScale, 1);
+
+ const tip = new THREE.Mesh(tipGeo, tipMat);
+ tip.position.y = 0.22 * lenScale;
+ pivot.add(stem, tip);
+ grp.add(pivot);
+
+ tentacles.push({ pivot, baseZ: tilt, phase: i * 0.55 + Math.random() * 2.0 });
+ }
+
+ grp.scale.setScalar(scale);
+ return { group: grp, tentacles };
+ }
+
+ const ANEMONE_SPECS = [
+ // Right-foreground turquoise/white bulb-tip anemone (like the reference image!)
+ { x: 0.92, z: 0.52, base: 0x0f766e, tent: 0x5eead4, tip: 0xfef9c3, glow: 0x2dd4bf, s: 1.05, n: 30 },
+ // Left-foreground deep purple-red anemone with glowing orange core
+ { x: -0.98, z: 0.65, base: 0x4c0519, tent: 0x9d174d, tip: 0xfb923c, glow: 0xf43f5e, s: 0.98, n: 28 },
+ // Mid-left soft rose pink anemone
+ { x: -0.78, z: -0.25, base: 0x831843, tent: 0xf472b6, tip: 0xfce7f3, glow: 0xec4899, s: 0.85, n: 24 }
+ ];
+ for (const an of ANEMONE_SPECS) {
+ const aObj = createAnemone(an.base, an.tent, an.tip, an.glow, an.s, an.n);
+ aObj.group.position.set(an.x, getFloorY(an.x, an.z) + 0.01, an.z);
+ seabedGroup.add(aObj.group);
+ anemones.push(aObj);
+ }
+
  // 4. Multi-Species Aquatic Flora with Procedural Leaf Veins, Serrations & Tall Canopy (7 種具葉脈紋理與多樣形態的高低水草群落)
  const seaweeds = [];
 
@@ -1629,8 +1725,10 @@
  const PLANT_PALETTES = [
  { base: 0x134e4a, tip: 0x5eead4 },
  { base: 0x166534, tip: 0x86efac },
+ { base: 0x9a3412, tip: 0xfb923c }, // Warm Sunset Orange-Red
+ { base: 0xb45309, tip: 0xfde047 }, // Golden Amber
  { base: 0x1e5631, tip: 0xa7f3d0 },
- { base: 0x2d6a4f, tip: 0x95d5b2 }
+ { base: 0xbe123c, tip: 0xfca5a5 }  // Coral Crimson-Rose
  ];
 
  for (let c = 0; c < 26; c++) {
@@ -1764,21 +1862,31 @@
  `
  });
 
- for (let i = 0; i < 42; i++) {
+ for (let i = 0; i < 46; i++) {
  const b = new THREE.Mesh(bubbleGeo, bubbleMat);
- const s = 0.48 + Math.random() * 1.15;
+ const isPillarBubble = i < 16; // Dedicated continuous aerator stream from Roman Pillar
+ const s = (isPillarBubble ? 0.36 : 0.48) + Math.random() * (isPillarBubble ? 0.78 : 1.15);
  b.scale.setScalar(s);
- resetBubble(b, true);
+ resetBubble(b, true, isPillarBubble);
  tankGroup.add(b);
  bubbles.push({
  mesh: b,
  baseScale: s,
- speed: 0.22 + Math.random() * 0.24,
- wobble: Math.random() * 10
+ speed: (isPillarBubble ? 0.32 : 0.22) + Math.random() * 0.24,
+ wobble: Math.random() * 10,
+ fromPillar: isPillarBubble
  });
  }
 
- function resetBubble(mesh, randomY = false) {
+ function resetBubble(mesh, randomY = false, fromPillar = false) {
+ if (fromPillar) {
+ // Emit directly from top of the sunken Roman Ruins pillar (x: 0.05, z: -0.95)
+ mesh.position.x = 0.05 + (Math.random() - 0.5) * 0.14;
+ mesh.position.z = -0.95 + (Math.random() - 0.5) * 0.14;
+ const minY = getFloorY(0.05, -0.95) + 0.42;
+ mesh.position.y = randomY ? (minY + Math.random() * (WATER_Y - minY)) : minY;
+ return;
+ }
  const r = Math.random() * 1.75;
  const a = Math.random() * Math.PI * 2;
  mesh.position.x = Math.cos(a) * r;
@@ -2400,6 +2508,11 @@
  name: '角蝶魚', archetype: 'angelfish',
  body: 0xfef08a, belly: 0xffffff, stripe: 0x090d16, fin: 0xfacc15, glow: 0xfde047,
  bodyScale: [1.28, 1.2, 0.36], tailFan: 1.08, baseScale: 0.5, speed: 0.155, sprintMult: 1.28, agility: 0.026 // 悠閒慢速滑翔
+ },
+ {
+ name: '火焰神仙', archetype: 'flameangel',
+ body: 0xf97316, belly: 0xef4444, stripe: 0x090d16, fin: 0x3b82f6, glow: 0xff6b35,
+ bodyScale: [1.38, 1.18, 0.38], tailFan: 1.06, baseScale: 0.52, speed: 0.21, sprintMult: 1.38, agility: 0.034 // 亮眼橘紅黑虎斑
  }
  ];
 
@@ -2476,6 +2589,14 @@
 
  ctx.fillStyle = '#facc15';
  ctx.fillRect(212, 48, 28, 32);
+ } else if (archetype === 'flameangel') {
+ // Fiery orange-red glowing flanks between dark vertical tiger stripes
+ ctx.shadowColor = '#ff6b35';
+ ctx.shadowBlur = 10;
+ ctx.fillStyle = '#fb923c';
+ for (const bx of [45, 86, 128, 170, 206]) {
+ ctx.fillRect(bx - 6, 14, 12, 100);
+ }
  } else if (archetype === 'angelfish') {
  // Elegant vertical bioluminescent bars + dorsal/ventral crest line
  ctx.shadowColor = cssGlow;
@@ -2856,6 +2977,12 @@
  if (vy > 0.005 && vx > -0.06 && vx < 0.12 && (vy + vx * 0.25 > 0.02)) {
  cOut.lerp(cStripe, 0.85);
  }
+ } else if (sp.archetype === 'flameangel') {
+ // Fiery orange-red with crisp vertical black tiger bars
+ const barWave = Math.sin(vx * 78.0);
+ if (barWave > 0.42 && vx > -0.1 && vx < 0.09) {
+ cOut.copy(cStripe);
+ }
  } else if (sp.archetype === 'neon') {
  if (Math.abs(vy - 0.005) < 0.016) {
  cOut.setHex(0x38bdf8);
@@ -2983,7 +3110,7 @@
  return new THREE.Vector3(0, 0, 0);
  }
 
- const INITIAL_ROSTER = [0, 1, 4, 5, 6, 9, 8, 8, 8, 8, 8, 7, 7, 7, 7, 3, 3, 2, 2];
+ const INITIAL_ROSTER = [0, 1, 4, 5, 6, 9, 10, 10, 10, 8, 8, 8, 8, 8, 7, 7, 7, 7, 3, 3, 2, 2];
  for (const idx of INITIAL_ROSTER) {
  createFish(idx);
  }
@@ -3500,6 +3627,14 @@
  }
  }
 
+ // Gentle swaying motion for sea anemone tentacles
+ for (const an of anemones) {
+ for (const tn of an.tentacles) {
+ tn.pivot.rotation.z = tn.baseZ + Math.sin(swayTime * 1.45 + tn.phase) * 0.16;
+ tn.pivot.rotation.x = Math.cos(swayTime * 1.18 + tn.phase) * 0.11;
+ }
+ }
+
  bubbleMat.uniforms.uNight.value = nightFactor;
 
  // Continuous bubble emission while finger is held on screen
@@ -3527,7 +3662,7 @@
  const st = 1.0 - Math.sin(elapsed * 6.5 + b.wobble) * 0.075;
  b.mesh.scale.set(b.baseScale * sq, b.baseScale * st, b.baseScale * sq);
  if (b.mesh.position.y >= WATER_Y - 0.05) {
- resetBubble(b.mesh, false);
+ resetBubble(b.mesh, false, b.fromPillar);
  }
  }
 
