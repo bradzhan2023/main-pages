@@ -201,7 +201,7 @@
  <button class="btn btn-icon-mini" id="btn-fullscreen" title="切換全螢幕與隱藏介面">⛶ 全螢幕</button>
  </div>
  </div>
- <div class="hint-pill hud-collapsible" id="hint-text">火焰神仙魚・動態海葵・橘紅高挑水草・中央白沙通道與羅馬柱氣泡・雙指縮放</div>
+ <div class="hint-pill hud-collapsible" id="hint-text">珊瑚礁與水草森林混搭版：彎曲流木骨架・前景嫩綠草皮・後方紅宮廷灌木叢・雙指縮放</div>
  <div class="bottom-controls hud-collapsible">
  <button class="btn active" id="btn-camera">📷 AR 相機</button>
  <button class="btn" id="btn-mode">🌓 自動日夜</button>
@@ -1335,6 +1335,160 @@
  anemones.push(aObj);
  }
 
+ // 3J. Curved Driftwood Skeleton (彎曲流木骨架：深褐色多分支沉木，從左右兩側與後方斜向延伸)
+ function createDriftwoodTree(scale = 1.0) {
+ const woodGroup = new THREE.Group();
+ const woodMat = new THREE.MeshStandardMaterial({
+ color: 0x451a03,
+ roughness: 0.88,
+ metalness: 0.04
+ });
+ const mossMat = new THREE.MeshStandardMaterial({
+ color: 0x4d7c0f,
+ roughness: 0.9,
+ emissive: new THREE.Color(0x65a30d),
+ emissiveIntensity: 0.0
+ });
+ nightGlowProps.push({ mat: mossMat, strength: 0.25 });
+
+ function addBranch(points, rStart, rEnd) {
+ const curve = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p)));
+ const geo = new THREE.TubeGeometry(curve, 18, rStart, 8, false);
+ const pos = geo.attributes.position;
+ for (let i = 0; i < pos.count; i++) {
+ const ringIdx = Math.floor(i / 9);
+ const t = THREE.MathUtils.clamp(ringIdx / 18, 0, 1);
+ const center = curve.getPointAt(t);
+ const taper = THREE.MathUtils.lerp(1.0, rEnd / rStart, t);
+ pos.setXYZ(
+ i,
+ center.x + (pos.getX(i) - center.x) * taper,
+ center.y + (pos.getY(i) - center.y) * taper,
+ center.z + (pos.getZ(i) - center.z) * taper
+ );
+ }
+ geo.computeVertexNormals();
+ woodGroup.add(new THREE.Mesh(geo, woodMat));
+ }
+
+ // Main sweeping trunk
+ addBranch([[0, 0, 0], [0.18, 0.28, -0.05], [0.35, 0.62, 0.12], [0.68, 0.92, 0.18], [0.95, 1.08, 0.06]], 0.078, 0.016);
+ // Secondary ascending limb
+ addBranch([[0.22, 0.36, 0.02], [-0.08, 0.64, 0.18], [-0.28, 0.88, 0.28]], 0.05, 0.012);
+ // Arching root/twig branches
+ addBranch([[0.35, 0.62, 0.12], [0.58, 0.72, -0.18], [0.82, 0.65, -0.32]], 0.036, 0.01);
+ addBranch([[0.05, 0.14, 0.02], [-0.22, 0.08, -0.16], [-0.42, 0.0, -0.24]], 0.044, 0.014);
+ addBranch([[0.52, 0.78, 0.15], [0.76, 1.02, 0.28]], 0.028, 0.008);
+
+ // Moss pads resting on the main forks
+ const mossSpots = [[0.22, 0.42, 0.02], [0.42, 0.68, 0.12], [0.66, 0.9, 0.16], [-0.05, 0.6, 0.14]];
+ for (const [mx, my, mz] of mossSpots) {
+ const mPad = new THREE.Mesh(new THREE.DodecahedronGeometry(0.065, 1), mossMat);
+ mPad.scale.set(1.4, 0.55, 1.2);
+ mPad.position.set(mx, my, mz);
+ woodGroup.add(mPad);
+ }
+
+ woodGroup.scale.setScalar(scale);
+ return woodGroup;
+ }
+
+ const woodLeft = createDriftwoodTree(1.05);
+ woodLeft.position.set(-1.12, getFloorY(-1.12, -0.35) - 0.02, -0.35);
+ woodLeft.rotation.y = 0.45;
+ seabedGroup.add(woodLeft);
+
+ const woodRight = createDriftwoodTree(0.88);
+ woodRight.position.set(1.08, getFloorY(1.08, -0.62) - 0.02, -0.62);
+ woodRight.rotation.y = -2.35;
+ seabedGroup.add(woodRight);
+
+ // 3K. Foreground Lush Green Carpet Grass (前景嫩綠地毯草皮：沿白沙走道兩側與前景邊緣密植的矮珍珠草叢)
+ const carpetGeo = new THREE.SphereGeometry(0.065, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.65);
+ carpetGeo.scale(1.45, 0.58, 1.35);
+ const carpetColors = [0x65a30d, 0x84cc16, 0xa3e635, 0x4d7c0f];
+ const carpetMats = carpetColors.map(hex => new THREE.MeshStandardMaterial({
+ color: hex,
+ roughness: 0.78,
+ metalness: 0.02
+ }));
+
+ const CARPET_CLUSTERS = [
+ { x: -0.78, z: 0.95, r: 0.42, n: 18 },
+ { x: 0.72, z: 0.98, r: 0.44, n: 18 },
+ { x: -1.18, z: 0.35, r: 0.38, n: 14 },
+ { x: 1.15, z: 0.18, r: 0.38, n: 14 },
+ { x: -0.48, z: 1.28, r: 0.3, n: 12 },
+ { x: 0.46, z: 1.26, r: 0.3, n: 12 }
+ ];
+ for (const cl of CARPET_CLUSTERS) {
+ for (let i = 0; i < cl.n; i++) {
+ const ang = Math.random() * Math.PI * 2;
+ const dist = Math.random() * cl.r;
+ const gx = cl.x + Math.cos(ang) * dist;
+ const gz = cl.z + Math.sin(ang) * dist;
+ // Keep the inner center white sand channel clear
+ if (Math.abs(gx) < 0.34 && gz > -0.2 && gz < 1.75) continue;
+ const gy = getFloorY(gx, gz) + 0.012;
+ const tuft = new THREE.Mesh(carpetGeo, carpetMats[i % carpetMats.length]);
+ tuft.position.set(gx, gy, gz);
+ tuft.rotation.y = Math.random() * Math.PI * 2;
+ const sc = 0.75 + Math.random() * 0.65;
+ tuft.scale.set(sc, sc * (0.7 + Math.random() * 0.5), sc);
+ seabedGroup.add(tuft);
+ }
+ }
+
+ // 3L. Dense Rear Red Rotala Bush Canopy (後方茂密紅宮廷灌木叢：山丘狀高飽和酒紅與磚紅水草團塊)
+ function createRedRotalaBush(scale = 1.0) {
+ const bush = new THREE.Group();
+ const stemColors = [0x991b1b, 0xb91c1c, 0xdc2626, 0xe11d48, 0xfb7185];
+ const leafGeo = new THREE.CircleGeometry(0.048, 7);
+ leafGeo.scale(1.6, 0.52, 1.0);
+
+ const stemCount = 34;
+ for (let i = 0; i < stemCount; i++) {
+ const ang = Math.random() * Math.PI * 2;
+ const rad = Math.pow(Math.random(), 0.7) * 0.38;
+ const h = 0.52 + (1 - rad / 0.38) * 0.42 + Math.random() * 0.14;
+ const colHex = stemColors[i % stemColors.length];
+ const mat = new THREE.MeshStandardMaterial({
+ color: colHex,
+ roughness: 0.48,
+ side: THREE.DoubleSide,
+ emissive: new THREE.Color(0xf43f5e),
+ emissiveIntensity: 0.0
+ });
+ nightGlowProps.push({ mat, strength: 0.28 });
+
+ const bx = Math.cos(ang) * rad;
+ const bz = Math.sin(ang) * rad;
+ const tiers = 5;
+ for (let t = 1; t <= tiers; t++) {
+ const frac = t / tiers;
+ const y = frac * h;
+ for (const side of [0, Math.PI * 0.65, Math.PI * 1.35]) {
+ const leaf = new THREE.Mesh(leafGeo, mat);
+ leaf.position.set(bx, y, bz);
+ leaf.rotation.y = ang + side + t * 0.8;
+ leaf.rotation.z = 0.35 + (Math.random() - 0.5) * 0.25;
+ leaf.scale.setScalar(0.85 + frac * 0.35);
+ bush.add(leaf);
+ }
+ }
+ }
+ bush.scale.setScalar(scale);
+ return bush;
+ }
+
+ const rotalaCenter = createRedRotalaBush(1.22);
+ rotalaCenter.position.set(-0.28, getFloorY(-0.28, -1.12), -1.12);
+ seabedGroup.add(rotalaCenter);
+
+ const rotalaRight = createRedRotalaBush(1.02);
+ rotalaRight.position.set(0.88, getFloorY(0.88, -1.02), -1.02);
+ seabedGroup.add(rotalaRight);
+
  // 4. Multi-Species Aquatic Flora with Procedural Leaf Veins, Serrations & Tall Canopy (7 種具葉脈紋理與多樣形態的高低水草群落)
  const seaweeds = [];
 
@@ -1728,7 +1882,7 @@
  { base: 0x9a3412, tip: 0xfb923c }, // Warm Sunset Orange-Red
  { base: 0xb45309, tip: 0xfde047 }, // Golden Amber
  { base: 0x1e5631, tip: 0xa7f3d0 },
- { base: 0xbe123c, tip: 0xfca5a5 }  // Coral Crimson-Rose
+ { base: 0xbe123c, tip: 0xfca5a5 } // Coral Crimson-Rose
  ];
 
  for (let c = 0; c < 26; c++) {
