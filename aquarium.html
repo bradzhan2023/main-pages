@@ -201,7 +201,7 @@
  <button class="btn btn-icon-mini" id="btn-fullscreen" title="切換全螢幕與隱藏介面">⛶ 全螢幕</button>
  </div>
  </div>
- <div class="hint-pill hud-collapsible" id="hint-text">光影進化版：UnrealBloom 螢光輝光・柔和即時陰影・水下景深霧氣・雙指縮放</div>
+ <div class="hint-pill hud-collapsible" id="hint-text">極致流暢優化版：InstancedMesh 批次渲染（減省 200+ Draw Calls）・低記憶體・雙指縮放</div>
  <div class="bottom-controls hud-collapsible">
  <button class="btn active" id="btn-camera">📷 AR 相機</button>
  <button class="btn" id="btn-mode">🌓 自動日夜</button>
@@ -313,7 +313,7 @@
  let lastLumaSampleTime = 0;
 
  function sampleCameraBrightness(now) {
- if (now - lastLumaSampleTime < 0.25) return;
+ if (now - lastLumaSampleTime < 0.5) return;
  lastLumaSampleTime = now;
 
  if (cameraActive && videoEl.readyState >= 2 && videoEl.videoWidth > 0) {
@@ -410,12 +410,13 @@
  antialias: true,
  powerPreference: 'high-performance'
  });
+ const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.innerWidth <= 900;
  renderer.setSize(window.innerWidth, window.innerHeight);
- renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+ renderer.setPixelRatio(Math.min(window.devicePixelRatio, isMobile ? 1.25 : 1.75));
  renderer.toneMapping = THREE.ACESFilmicToneMapping;
  renderer.toneMappingExposure = 1.22;
  renderer.shadowMap.enabled = true;
- renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+ renderer.shadowMap.type = isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 
  // Subtle underwater distance fog (creates cinematic depth separating foreground fish from rear flora)
  const dayFogColor = new THREE.Color(0x0d2b45);
@@ -432,11 +433,12 @@
  const renderPass = new RenderPass(scene, camera);
  composer.addPass(renderPass);
 
+ const bloomScale = isMobile ? 0.5 : 0.75;
  const bloomPass = new UnrealBloomPass(
- new THREE.Vector2(window.innerWidth, window.innerHeight),
+ new THREE.Vector2(Math.max(1, Math.floor(window.innerWidth * bloomScale)), Math.max(1, Math.floor(window.innerHeight * bloomScale))),
  0.22, // Subtle bloom strength in daytime (boosted automatically at night!)
  0.55, // Soft glow radius
- 0.72  // High threshold so only bright glints & bioluminescent patterns bloom
+ 0.72 // High threshold so only bright glints & bioluminescent patterns bloom
  );
  composer.addPass(bloomPass);
 
@@ -450,8 +452,8 @@
  const keyLight = new THREE.DirectionalLight(0xfffdf5, 2.35);
  keyLight.position.set(4, 8, 5);
  keyLight.castShadow = true;
- keyLight.shadow.mapSize.width = 1024;
- keyLight.shadow.mapSize.height = 1024;
+ keyLight.shadow.mapSize.width = isMobile ? 512 : 1024;
+ keyLight.shadow.mapSize.height = isMobile ? 512 : 1024;
  keyLight.shadow.camera.near = 1.0;
  keyLight.shadow.camera.far = 20.0;
  keyLight.shadow.camera.left = -3.8;
@@ -745,31 +747,39 @@
  sandFloor.receiveShadow = true;
  seabedGroup.add(sandFloor);
 
- // 3A. Dense River Stones, Coral Rocks & Colored Aquarium Gravel (framing both sides of the central white sand path)
+ // 3A. Dense River Stones, Coral Rocks & Colored Aquarium Gravel via InstancedMesh (120 draw calls -> 1 draw call!)
  const pebbleColors = [0x8291a1, 0x9aa8b8, 0xc2b29e, 0x6b7c8f, 0x92a89c, 0xd1c2ad, 0xb8a389];
- for (let i = 0; i < 120; i++) {
+ const pebbleCount = 120;
+ const sharedPebbleGeo = new THREE.IcosahedronGeometry(1.0, 1);
+ const sharedPebbleMat = new THREE.MeshStandardMaterial({
+ color: 0xffffff,
+ roughness: 0.72,
+ metalness: 0.04
+ });
+ const pebbleInst = new THREE.InstancedMesh(sharedPebbleGeo, sharedPebbleMat, pebbleCount);
+ const _dummy = new THREE.Object3D();
+ const _tmpCol = new THREE.Color();
+ for (let i = 0; i < pebbleCount; i++) {
  let r = Math.random() * 2.4;
  let theta = Math.random() * Math.PI * 2;
  let x = Math.cos(theta) * r;
  let z = Math.sin(theta) * r;
- // Keep a clean breathing white-sand pathway down the front-center
  if (Math.abs(x) < 0.48 && z > -0.55 && z < 1.85) {
  x = (x >= 0 ? 1 : -1) * (0.55 + Math.random() * 0.95);
  }
  const y = getFloorY(x, z);
  const pSize = 0.065 + Math.random() * 0.145;
- const pGeo = new THREE.IcosahedronGeometry(pSize, 1);
- pGeo.scale(1.25 + Math.random() * 0.4, 0.5 + Math.random() * 0.22, 1.0);
- const pMat = new THREE.MeshStandardMaterial({
- color: pebbleColors[i % pebbleColors.length],
- roughness: 0.72,
- metalness: 0.04
- });
- const pebble = new THREE.Mesh(pGeo, pMat);
- pebble.position.set(x, y, z);
- pebble.rotation.set(Math.random() * 0.35, Math.random() * Math.PI, Math.random() * 0.35);
- seabedGroup.add(pebble);
+ _dummy.position.set(x, y, z);
+ _dummy.rotation.set(Math.random() * 0.35, Math.random() * Math.PI, Math.random() * 0.35);
+ _dummy.scale.set(pSize * (1.25 + Math.random() * 0.4), pSize * (0.5 + Math.random() * 0.22), pSize);
+ _dummy.updateMatrix();
+ pebbleInst.setMatrixAt(i, _dummy.matrix);
+ _tmpCol.setHex(pebbleColors[i % pebbleColors.length]);
+ pebbleInst.setColorAt(i, _tmpCol);
  }
+ pebbleInst.instanceMatrix.needsUpdate = true;
+ if (pebbleInst.instanceColor) pebbleInst.instanceColor.needsUpdate = true;
+ seabedGroup.add(pebbleInst);
 
  // Layered Coral Reef Boulders (多孔礁石底座)
  function createReefRock(scale = 1.0) {
@@ -1464,23 +1474,32 @@
  { x: -0.48, z: 1.28, r: 0.3, n: 12 },
  { x: 0.46, z: 1.26, r: 0.3, n: 12 }
  ];
+ const carpetData = [];
  for (const cl of CARPET_CLUSTERS) {
  for (let i = 0; i < cl.n; i++) {
  const ang = Math.random() * Math.PI * 2;
  const dist = Math.random() * cl.r;
  const gx = cl.x + Math.cos(ang) * dist;
  const gz = cl.z + Math.sin(ang) * dist;
- // Keep the inner center white sand channel clear
  if (Math.abs(gx) < 0.34 && gz > -0.2 && gz < 1.75) continue;
- const gy = getFloorY(gx, gz) + 0.012;
- const tuft = new THREE.Mesh(carpetGeo, carpetMats[i % carpetMats.length]);
- tuft.position.set(gx, gy, gz);
- tuft.rotation.y = Math.random() * Math.PI * 2;
+ carpetData.push({ gx, gz, gy: getFloorY(gx, gz) + 0.012, col: carpetColors[i % carpetColors.length] });
+ }
+ }
+ const sharedCarpetMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78, metalness: 0.02 });
+ const carpetInst = new THREE.InstancedMesh(carpetGeo, sharedCarpetMat, carpetData.length);
+ carpetData.forEach((d, idx) => {
+ _dummy.position.set(d.gx, d.gy, d.gz);
+ _dummy.rotation.set(0, Math.random() * Math.PI * 2, 0);
  const sc = 0.75 + Math.random() * 0.65;
- tuft.scale.set(sc, sc * (0.7 + Math.random() * 0.5), sc);
- seabedGroup.add(tuft);
- }
- }
+ _dummy.scale.set(sc, sc * (0.7 + Math.random() * 0.5), sc);
+ _dummy.updateMatrix();
+ carpetInst.setMatrixAt(idx, _dummy.matrix);
+ _tmpCol.setHex(d.col);
+ carpetInst.setColorAt(idx, _tmpCol);
+ });
+ carpetInst.instanceMatrix.needsUpdate = true;
+ if (carpetInst.instanceColor) carpetInst.instanceColor.needsUpdate = true;
+ seabedGroup.add(carpetInst);
 
  // 3L. Dense Rear Red Rotala Bush Canopy (後方茂密紅宮廷灌木叢：山丘狀高飽和酒紅與磚紅水草團塊)
  function createRedRotalaBush(scale = 1.0) {
@@ -1499,6 +1518,8 @@
  color: colHex,
  roughness: 0.48,
  side: THREE.DoubleSide,
+ transparent: true,
+ opacity: 0.76,
  emissive: new THREE.Color(0xf43f5e),
  emissiveIntensity: 0.0
  });
@@ -1656,7 +1677,8 @@
  metalness: 0.04,
  side: THREE.DoubleSide,
  transparent: true,
- opacity: 0.94
+ opacity: 0.72,
+ depthWrite: false
  });
  const mesh = new THREE.Mesh(geo, mat);
  mesh.userData.restPos = new Float32Array(pos.array);
@@ -1698,7 +1720,10 @@
  bumpMap: pinnateLeafTex.bumpTex,
  bumpScale: 0.01,
  roughness: 0.38,
- side: THREE.DoubleSide
+ side: THREE.DoubleSide,
+ transparent: true,
+ opacity: 0.74,
+ depthWrite: false
  });
  const mesh = new THREE.Mesh(geo, mat);
  mesh.userData.restPos = new Float32Array(pos.array);
@@ -1728,6 +1753,8 @@
  map: pinnateLeafTex.mapTex,
  roughness: 0.42,
  side: THREE.DoubleSide,
+ transparent: true,
+ opacity: 0.74,
  emissive: new THREE.Color(0xf43f5e),
  emissiveIntensity: 0.0
  });
@@ -1779,7 +1806,10 @@
  bumpMap: parallelLeafTex.bumpTex,
  bumpScale: 0.008,
  roughness: 0.42,
- side: THREE.DoubleSide
+ side: THREE.DoubleSide,
+ transparent: true,
+ opacity: 0.72,
+ depthWrite: false
  });
  const blade = new THREE.Mesh(geo, mat);
  blade.userData.restPos = new Float32Array(pos.array);
@@ -1834,7 +1864,10 @@
  vertexColors: true,
  map: parallelLeafTex.mapTex,
  roughness: 0.42,
- side: THREE.DoubleSide
+ side: THREE.DoubleSide,
+ transparent: true,
+ opacity: 0.72,
+ depthWrite: false
  });
  const mesh = new THREE.Mesh(geo, mat);
  mesh.userData.restPos = new Float32Array(pos.array);
@@ -1861,6 +1894,7 @@
  const col = new THREE.Color(0x15803d).lerp(new THREE.Color(0x86efac), t);
  const needleMat = new THREE.MeshStandardMaterial({
  color: col, roughness: 0.45,
+ transparent: true, opacity: 0.74,
  emissive: new THREE.Color(0x4ade80), emissiveIntensity: 0.0
  });
  nightGlowProps.push({ mat: needleMat, strength: 0.28 });
@@ -1895,7 +1929,9 @@
  bumpScale: 0.008,
  roughness: 0.28,
  clearcoat: 0.45,
- side: THREE.DoubleSide
+ side: THREE.DoubleSide,
+ transparent: true,
+ opacity: 0.78
  });
 
  for (let i = 0; i < 7; i++) {
@@ -3703,7 +3739,7 @@
  camera.updateProjectionMatrix();
  renderer.setSize(w, h);
  composer.setSize(w, h);
- bloomPass.resolution.set(w, h);
+ bloomPass.resolution.set(Math.max(1, Math.floor(w * bloomScale)), Math.max(1, Math.floor(h * bloomScale)));
  }
  window.addEventListener('resize', handleViewportResize);
  window.addEventListener('orientationchange', () => setTimeout(handleViewportResize, 120));
@@ -3721,8 +3757,10 @@
  // Aligns fish local +X (snout) with lookAt's +Z axis while keeping local +Y (dorsal) strictly upright
  const fishAxisFix = new THREE.Quaternion().setFromAxisAngle(WORLD_UP, -Math.PI / 2);
 
+ let frameCount = 0;
  function animate() {
  requestAnimationFrame(animate);
+ frameCount++;
  const dt = Math.min(clock.getDelta(), 0.05);
  const elapsed = clock.elapsedTime;
 
@@ -3743,8 +3781,8 @@
  scene.fog.density = cameraActive
  ? THREE.MathUtils.lerp(0.035, 0.055, nightFactor)
  : THREE.MathUtils.lerp(0.085, 0.115, nightFactor);
- bloomPass.strength = THREE.MathUtils.lerp(0.20, 0.92, nightFactor);
- bloomPass.threshold = THREE.MathUtils.lerp(0.76, 0.38, nightFactor);
+ bloomPass.strength = THREE.MathUtils.lerp(0.16, 0.42, nightFactor);
+ bloomPass.threshold = THREE.MathUtils.lerp(0.78, 0.62, nightFactor);
 
  innerGlassMat.color.copy(dayGlassColor).lerp(nightGlassColor, nightFactor);
  innerGlassMat.opacity = THREE.MathUtils.lerp(0.08, 0.32, nightFactor);
@@ -3812,7 +3850,8 @@
  }
 
  const swayTime = elapsed * 0.48; // Gentle, slow underwater current sway
- for (const sw of seaweeds) {
+ const updateDeform = (frameCount % (isMobile ? 2 : 1)) === 0;
+ if (updateDeform) for (const sw of seaweeds) {
  if (sw.mesh) {
  const pos = sw.mesh.geometry.attributes.position;
  const rest = sw.mesh.userData.restPos;
@@ -3968,16 +4007,16 @@
  const pulse = 0.84 + 0.22 * Math.sin(elapsed * 2.4 + f.glowPhase);
  const finPulse = 0.86 + 0.24 * Math.sin(elapsed * 2.4 + f.glowPhase - 0.8);
  // Patterned emissiveMap lights up ONLY stripes/spots/neon lines; fins light up along rays & outer edges
- f.torsoMat.emissiveIntensity = nightFactor * 1.55 * pulse;
- f.finMat.emissiveIntensity = nightFactor * 1.85 * finPulse;
+ f.torsoMat.emissiveIntensity = nightFactor * 0.85 * pulse;
+ f.finMat.emissiveIntensity = nightFactor * 1.05 * finPulse;
  if (f.lionRayMat) {
- f.lionRayMat.emissiveIntensity = nightFactor * 1.75 * finPulse;
+ f.lionRayMat.emissiveIntensity = nightFactor * 0.95 * finPulse;
  }
  if (f.jellyBellMat) {
- f.jellyBellMat.emissiveIntensity = nightFactor * 1.55 * pulse;
+ f.jellyBellMat.emissiveIntensity = nightFactor * 0.88 * pulse;
  }
- f.scleraMat.emissiveIntensity = nightFactor * 0.28;
- f.auraMat.opacity = nightFactor * 0.26 * pulse;
+ f.scleraMat.emissiveIntensity = nightFactor * 0.14;
+ f.auraMat.opacity = nightFactor * 0.10 * pulse;
  const auraPulseScale = 0.54 + 0.06 * Math.sin(elapsed * 2.4 + f.glowPhase);
  f.auraSprite.scale.set(auraPulseScale, auraPulseScale * 0.65, 1);
 
@@ -4096,7 +4135,7 @@
  f.root.position.y += Math.sin(f.swimPhase) * 0.0022;
 
  if (f.jellyBell) {
- f.jellyBell.material.emissiveIntensity = nightFactor * 1.35 * pulse;
+ f.jellyBell.material.emissiveIntensity = nightFactor * 0.78 * pulse;
  const bellSquash = 1.0 + Math.sin(f.swimPhase) * 0.13;
  const bellStretch = 1.0 - Math.sin(f.swimPhase) * 0.11;
  f.jellyBell.scale.set(bellSquash, bellStretch, bellSquash);
