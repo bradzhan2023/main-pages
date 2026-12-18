@@ -201,7 +201,7 @@
  <button class="btn btn-icon-mini" id="btn-fullscreen" title="切換全螢幕與隱藏介面">⛶ 全螢幕</button>
  </div>
  </div>
- <div class="hint-pill hud-collapsible" id="hint-text">珊瑚礁與水草森林混搭版：彎曲流木骨架・前景嫩綠草皮・後方紅宮廷灌木叢・雙指縮放</div>
+ <div class="hint-pill hud-collapsible" id="hint-text">光影進化版：UnrealBloom 螢光輝光・柔和即時陰影・水下景深霧氣・雙指縮放</div>
  <div class="bottom-controls hud-collapsible">
  <button class="btn active" id="btn-camera">📷 AR 相機</button>
  <button class="btn" id="btn-mode">🌓 自動日夜</button>
@@ -222,6 +222,10 @@
 
  <script type="module">
  import * as THREE from 'three';
+ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
  const canvas = document.getElementById('gl-canvas');
  const videoEl = document.getElementById('camera-feed');
@@ -410,6 +414,34 @@
  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
  renderer.toneMapping = THREE.ACESFilmicToneMapping;
  renderer.toneMappingExposure = 1.22;
+ renderer.shadowMap.enabled = true;
+ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+ // Subtle underwater distance fog (creates cinematic depth separating foreground fish from rear flora)
+ const dayFogColor = new THREE.Color(0x0d2b45);
+ const nightFogColor = new THREE.Color(0x020814);
+ scene.fog = new THREE.FogExp2(dayFogColor, 0.085);
+
+ // Post-Processing Pipeline: EffectComposer + UnrealBloomPass (輝光溢散)
+ const renderTarget = new THREE.WebGLRenderTarget(
+ window.innerWidth,
+ window.innerHeight,
+ { type: THREE.HalfFloatType, alpha: true }
+ );
+ const composer = new EffectComposer(renderer, renderTarget);
+ const renderPass = new RenderPass(scene, camera);
+ composer.addPass(renderPass);
+
+ const bloomPass = new UnrealBloomPass(
+ new THREE.Vector2(window.innerWidth, window.innerHeight),
+ 0.22, // Subtle bloom strength in daytime (boosted automatically at night!)
+ 0.55, // Soft glow radius
+ 0.72  // High threshold so only bright glints & bioluminescent patterns bloom
+ );
+ composer.addPass(bloomPass);
+
+ const outputPass = new OutputPass();
+ composer.addPass(outputPass);
 
  // Lighting
  const hemiLight = new THREE.HemisphereLight(0xebf9ff, 0x214a66, 1.65);
@@ -417,6 +449,16 @@
 
  const keyLight = new THREE.DirectionalLight(0xfffdf5, 2.35);
  keyLight.position.set(4, 8, 5);
+ keyLight.castShadow = true;
+ keyLight.shadow.mapSize.width = 1024;
+ keyLight.shadow.mapSize.height = 1024;
+ keyLight.shadow.camera.near = 1.0;
+ keyLight.shadow.camera.far = 20.0;
+ keyLight.shadow.camera.left = -3.8;
+ keyLight.shadow.camera.right = 3.8;
+ keyLight.shadow.camera.top = 3.8;
+ keyLight.shadow.camera.bottom = -3.8;
+ keyLight.shadow.bias = -0.0005;
  scene.add(keyLight);
 
  const rimLight = new THREE.DirectionalLight(0x70dcff, 1.4);
@@ -700,6 +742,7 @@
  metalness: 0.02
  });
  const sandFloor = new THREE.Mesh(sandGeo, sandMat);
+ sandFloor.receiveShadow = true;
  seabedGroup.add(sandFloor);
 
  // 3A. Dense River Stones, Coral Rocks & Colored Aquarium Gravel (framing both sides of the central white sand path)
@@ -1368,7 +1411,7 @@
  );
  }
  geo.computeVertexNormals();
- woodGroup.add(new THREE.Mesh(geo, woodMat));
+ const _bm = new THREE.Mesh(geo, woodMat); _bm.castShadow = true; _bm.receiveShadow = true; woodGroup.add(_bm);
  }
 
  // Main sweeping trunk
@@ -3659,6 +3702,8 @@
  camera.aspect = w / h;
  camera.updateProjectionMatrix();
  renderer.setSize(w, h);
+ composer.setSize(w, h);
+ bloomPass.resolution.set(w, h);
  }
  window.addEventListener('resize', handleViewportResize);
  window.addEventListener('orientationchange', () => setTimeout(handleViewportResize, 120));
@@ -3692,6 +3737,14 @@
  hemiLight.intensity = THREE.MathUtils.lerp(1.65, 0.28, nightFactor);
  keyLight.intensity = THREE.MathUtils.lerp(2.35, 0.22, nightFactor);
  rimLight.intensity = THREE.MathUtils.lerp(1.4, 0.35, nightFactor);
+
+ // Dynamic underwater fog & Bloom intensity shift between Day & Night
+ scene.fog.color.copy(dayFogColor).lerp(nightFogColor, nightFactor);
+ scene.fog.density = cameraActive
+ ? THREE.MathUtils.lerp(0.035, 0.055, nightFactor)
+ : THREE.MathUtils.lerp(0.085, 0.115, nightFactor);
+ bloomPass.strength = THREE.MathUtils.lerp(0.20, 0.92, nightFactor);
+ bloomPass.threshold = THREE.MathUtils.lerp(0.76, 0.38, nightFactor);
 
  innerGlassMat.color.copy(dayGlassColor).lerp(nightGlassColor, nightFactor);
  innerGlassMat.opacity = THREE.MathUtils.lerp(0.08, 0.32, nightFactor);
@@ -4132,7 +4185,7 @@
  }
  }
 
- renderer.render(scene, camera);
+ composer.render();
  }
 
  const dayGlassColor = new THREE.Color(0x9ce8ff);
